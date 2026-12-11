@@ -1,0 +1,11 @@
+dist/
+dev-dist/
+data/
+node_modules/
+package-lock.json
+public/data/
+tests/fixtures/
+*.md
+.claude/
+playwright-report
+test-results

@@ -1,0 +1,176 @@
+/** Par [id da habilidade, nível]. */
+export type SkillPair = [number, number];
+
+export interface Skill {
+  id: number;
+  name: string;
+  description: string;
+  iconKind: string;
+  maxLevel: number;
+}
+
+export interface WeaponSpecial {
+  /** Elemento (fire, water, ...) ou status (poison, blast, ...). */
+  type: string;
+  value: number;
+  /** Elemento oculto (exige Despertar/Free Element para ativar). */
+  hidden: boolean;
+}
+
+export interface Weapon {
+  id: number;
+  name: string;
+  kind: string;
+  rarity: number;
+  attack: number;
+  affinity: number;
+  specials: WeaponSpecial[];
+  slots: number[];
+  skills: SkillPair[];
+  /** Árvore de forja (ex.: "Árvore de Rathian"). */
+  series?: string;
+  /** Fio base em pontos, por cor: vermelho, laranja, amarelo, verde, azul, branco, roxo (armas de corte). */
+  sharpness?: number[];
+  /** Níveis de Artesanato que vão para a última cor do fio e as seguintes (cada nível vale 10 pontos). */
+  handicraft?: number[];
+  /** Lançarma: tipo e nível do projétil. */
+  shell?: { type: string; level: number };
+  /** Transmachado e Lâmina Dínamo: tipo do frasco (e dano, quando houver). */
+  phial?: { type: string; value: number | null };
+  /** Glaive Inseto. */
+  kinsectLevel?: number;
+  /** Fuzilarcos: munições disponíveis. */
+  ammo?: WeaponAmmo[];
+  /** Fuzilarco: munição especial (wyvernheart, adhesive, ...). */
+  specialAmmo?: string;
+  /** Arco: revestimentos. */
+  coatings?: string[];
+  /** Berrante: nomes das melodias. */
+  songs?: string[];
+}
+
+export interface WeaponAmmo {
+  kind: string;
+  level: number;
+  capacity: number;
+  /** Disparo rápido (Fuzilarco Leve). */
+  rapid: boolean;
+}
+
+export type ArmorKind = 'head' | 'chest' | 'arms' | 'waist' | 'legs';
+
+export interface Armor {
+  id: number;
+  name: string;
+  kind: ArmorKind;
+  slots: number[];
+  skills: SkillPair[];
+}
+
+export interface Charm {
+  id: number;
+  name: string;
+  skills: SkillPair[];
+}
+
+export interface Decoration {
+  id: number;
+  name: string;
+  kind: 'weapon' | 'armor';
+  slot: number;
+  skills: SkillPair[];
+}
+
+export interface GameData {
+  /** Formato do arquivo (ver DATA_SCHEMA em gamedata.ts). */
+  schema: number;
+  /** Versão dos dados no mhdb.io (GET /version). */
+  version: string;
+  source: string;
+  fetchedAt: string;
+  skills: Skill[];
+  weapons: Weapon[];
+  armor: Armor[];
+  charms: Charm[];
+  decorations: Decoration[];
+}
+
+/** Pontos que a arma e o amuleto fixo já dão a uma habilidade. */
+export interface BaseLevels {
+  weapon: number;
+  charm: number;
+}
+
+export interface TargetSkill {
+  id: number;
+  /** Nível mínimo exigido (restrição rígida); null = sem restrição. */
+  minLevel: number | null;
+}
+
+export interface OptimizeRequest {
+  /** Em ordem decrescente de prioridade. */
+  targets: TargetSkill[];
+  weaponId: number;
+  charmId: number | null;
+  /** Peças de armadura que não podem ser usadas. */
+  excludedArmor?: number[];
+  /** Peças de armadura obrigatórias (no máximo uma por tipo). */
+  lockedArmor?: number[];
+  /** Amuletos que não podem ser escolhidos (ignorado com amuleto fixo). */
+  excludedCharms?: number[];
+}
+
+export interface SlotEntry {
+  slotSize: number;
+  decoration: { id: number; name: string; slot: number } | null;
+}
+
+export interface NamedLevel {
+  name: string;
+  level: number;
+}
+
+export interface EquipResult {
+  id: number;
+  name: string;
+  kind: string;
+  slots: SlotEntry[];
+  skills: NamedLevel[];
+}
+
+export type SourceType = 'weapon_native' | 'armor_native' | 'charm_native' | 'decoration';
+export type SkillStatus = 'target_acquired' | 'target_unacquired' | 'extra_acquired';
+
+export interface SkillSummary {
+  id: number;
+  name: string;
+  iconKind: string;
+  level: number;
+  rawLevel: number;
+  maxLevel: number;
+  overflow: number;
+  minRequired: number | null;
+  isTarget: boolean;
+  priority: number | null;
+  status: SkillStatus;
+  sources: SkillSource[];
+}
+
+export interface SkillSource {
+  source: string;
+  level: number;
+  type: SourceType;
+  /** Tipo da arma, peça da armadura ("head", ...), "charm", ou onde a gema está ("weapon" | "armor"). */
+  kind: string;
+  /** Tamanho da gema (apenas para type = "decoration"). */
+  slot?: number;
+}
+
+export interface OptimizeResult {
+  weapon: EquipResult;
+  armor: EquipResult[];
+  charm: { id: number; name: string; skills: NamedLevel[] } | null;
+  skills: SkillSummary[];
+  status: string;
+  solveMs: number;
+}
