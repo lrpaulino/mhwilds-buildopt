@@ -1,5 +1,6 @@
 // Máscara da arma para o shader: a silhueta (canal alfa da imagem) borrada em três raios,
-// guardada nos canais R (contorno), G (halo médio) e B (halo largo) de uma textura N×N.
+// guardada nos canais R (contorno), G (halo médio) e B (halo largo) de uma textura N×N,
+// e no canal A o alcance máximo da aura (fora dele o shader não desenha nada).
 // O canvas da aura é maior que a imagem (sobra `pad` de cada lado), então a arma fica no centro.
 //
 // O trabalho pesado roda num worker (mask.worker.ts): decodificar a imagem de 2048 px e borrar a
@@ -52,13 +53,16 @@ export function maskFromPixels(rgba: Uint8ClampedArray): Uint8Array {
     normalize(blur(alpha, 5), 1.5, 4),
     normalize(blur(alpha, 14), 1.9, 7),
   ];
+  // Alcance (canal A): halo bem largo, com a cauda reforçada, que só fica zero onde nenhum efeito
+  // chega; o shader pula esses pixels sem calcular nada
+  const reach = blur(alpha, 22);
   const data = new Uint8Array(N * N * 4);
   for (let i = 0; i < N * N; i++) {
     for (let c = 0; c < 3; c++) {
       const { field, gain } = layers[c];
       data[i * 4 + c] = Math.min(255, Math.round(field[i] * gain * 255));
     }
-    data[i * 4 + 3] = 255;
+    data[i * 4 + 3] = Math.min(255, Math.round(Math.sqrt(reach[i]) * 3 * 255));
   }
   return data;
 }

@@ -1,11 +1,12 @@
 <!--
-  Imagem da arma ampliada num modal. A imagem do cartão e a do modal têm o mesmo
-  view-transition-name (só uma por vez), então o navegador anima uma até a outra (efeito "hero").
+  Imagem da arma ampliada num modal. A imagem do cartão e o palco do modal (arma + aura) têm o
+  mesmo view-transition-name (só um por vez), então o navegador anima um até o outro (efeito
+  "hero"). A aura já vem pronta (prepareAura, ao escolher a arma) e cresce junto com a arma.
+  Clicar em qualquer lugar ou apertar Esc fecha.
 -->
 <script lang="ts">
-  import X from '@lucide/svelte/icons/x';
   import { Dialog } from 'bits-ui';
-  import { AURA_PAD, auraLayers, elementAura } from '../lib/aura/elementAura.ts';
+  import { AURA_PAD, auraLayers, auraSlot } from '../lib/aura/elementAura.ts';
   import { weaponIconUrl } from '../lib/assets.ts';
   import { weaponKindLabel } from '../lib/labels.ts';
   import type { Weapon } from '../lib/types.ts';
@@ -14,7 +15,7 @@
     weapon: Weapon;
     src: string;
     open: boolean;
-    /** Chamado quando o modal pede para fechar (Esc, clique fora, botão). */
+    /** Chamado quando o modal pede para fechar (Esc ou clique em qualquer lugar). */
     onClose: () => void;
     /** Nome da View Transition compartilhado com a imagem do cartão. */
     heroName: string;
@@ -32,27 +33,21 @@
 <Dialog.Root bind:open={() => open, (v) => !v && onClose()}>
   <Dialog.Portal>
     <Dialog.Overlay class="zoom-overlay" />
-    <Dialog.Content class="zoom-content" style="--rar: {rarityColor}">
-      <div class="zoom-stage" style:--aura-out={AURA_OUT}>
+    <Dialog.Content class="zoom-content" style="--rar: {rarityColor}" onclick={onClose}>
+      <div class="zoom-stage" style:--aura-out={AURA_OUT} style:view-transition-name={open ? heroName : undefined}>
         {#if layers.length > 0}
-          <canvas class="zoom-aura" aria-hidden="true" {@attach elementAura({ src, layers })}></canvas>
+          <div class="zoom-aura" {@attach auraSlot(src, layers)}></div>
         {/if}
-        <img
-          class={['zoom-art', layers.length === 0 && 'rarity-glow']}
-          {src}
-          alt={weapon.name}
-          style:view-transition-name={open ? heroName : undefined}
-        />
+        <img class={['zoom-art', layers.length === 0 && 'rarity-glow']} {src} alt={weapon.name} />
       </div>
       <div class="zoom-caption">
         <img class="zoom-kind" src={weaponIconUrl(weapon.kind)} alt="" />
         <Dialog.Title class="zoom-title">{weapon.name}</Dialog.Title>
         <span class="rarity" data-r={weapon.rarity}>R{weapon.rarity}</span>
       </div>
-      <Dialog.Description class="zoom-desc">{weaponKindLabel(weapon.kind)}</Dialog.Description>
-      <Dialog.Close class="zoom-close" aria-label="Fechar">
-        <X size={18} />
-      </Dialog.Close>
+      <Dialog.Description class="zoom-desc">
+        {weaponKindLabel(weapon.kind)}<span class="sr-only">. Clique em qualquer lugar ou aperte Esc para fechar.</span>
+      </Dialog.Description>
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
@@ -76,13 +71,9 @@
     justify-content: center;
     gap: var(--sp-2);
     padding: var(--sp-4);
-    /* Clique fora da imagem fecha: o conteúdo ocupa a tela, mas só a arte e a legenda recebem clique */
-    pointer-events: none;
     outline: none;
-  }
-
-  :global(.zoom-content > *) {
-    pointer-events: auto;
+    /* Clicar em qualquer lugar fecha */
+    cursor: zoom-out;
   }
 
   .zoom-stage {
@@ -91,20 +82,29 @@
     aspect-ratio: 1;
   }
 
-  /* Canvas maior que a imagem (a aura passa das bordas da arma), por trás dela */
+  /* Slot da aura, maior que a imagem (a aura passa das bordas da arma), por trás dela */
   .zoom-aura {
     position: absolute;
     inset: calc(-1 * var(--aura-out));
-    width: calc(100% + 2 * var(--aura-out));
-    height: calc(100% + 2 * var(--aura-out));
     pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.6s ease;
   }
 
-  /* data-ready é posto pelo elementAura quando a máscara fica pronta */
-  .zoom-aura:global([data-ready]) {
-    opacity: 1;
+  /* O canvas vem pronto do prepareAura (elementAura.ts) */
+  .zoom-aura :global(.aura-canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Só quando o zoom abre antes de a aura terminar de carregar */
+  .zoom-aura :global(.aura-fade-in) {
+    animation: aura-in 0.5s ease both;
+  }
+
+  @keyframes aura-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .zoom-art {
@@ -143,30 +143,5 @@
   :global(.zoom-desc) {
     color: var(--text-3);
     font-size: var(--fs-sm);
-  }
-
-  :global(.zoom-close) {
-    position: absolute;
-    top: var(--sp-3);
-    right: var(--sp-3);
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    color: var(--text-2);
-    background: rgb(255 255 255 / 0.06);
-    transition:
-      background 0.15s,
-      color 0.15s;
-  }
-
-  :global(.zoom-close:hover) {
-    color: var(--gold);
-    background: rgb(255 255 255 / 0.12);
-  }
-
-  :global(.zoom-close:focus-visible) {
-    box-shadow: var(--focus);
   }
 </style>
