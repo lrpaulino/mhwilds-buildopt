@@ -536,13 +536,13 @@
   .name-inner {
     display: block;
     min-width: 0;
-    cursor: help;
+    cursor: var(--cursor-help);
   }
 
   .skill :global(.tip-anchor) {
     min-width: 0;
     overflow: hidden;
-    cursor: help;
+    cursor: var(--cursor-help);
   }
 
   .name strong {
@@ -721,7 +721,7 @@
     color: var(--warn);
     font-size: 0.65rem;
     font-weight: 700;
-    cursor: help;
+    cursor: var(--cursor-help);
   }
 
   .results :global(.extras-trigger) {

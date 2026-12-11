@@ -73,7 +73,7 @@
     padding: var(--sp-4);
     outline: none;
     /* Clicar em qualquer lugar fecha */
-    cursor: zoom-out;
+    cursor: var(--cursor-pointer);
   }
 
   .zoom-stage {

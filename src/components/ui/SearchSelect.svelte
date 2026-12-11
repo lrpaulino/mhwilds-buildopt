@@ -282,7 +282,7 @@
     padding: 0.4rem var(--sp-2);
     border-radius: var(--radius-sm);
     font-size: var(--fs-md);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
     user-select: none;
   }
 

@@ -13,6 +13,34 @@ body {
   height: 100%;
 }
 
+/* Cursores no estilo do jogo. PNGs de 32px; o par de números é o ponto ativo. */
+:root {
+  --cursor-default: url('../assets/cursors/default.png') 1 1, default;
+  --cursor-pointer: url('../assets/cursors/pointer.png') 9 1, pointer;
+  --cursor-text: url('../assets/cursors/text.png') 16 16, text;
+  --cursor-help: url('../assets/cursors/help.png') 16 16, help;
+  --cursor-move: url('../assets/cursors/move.png') 16 16, move;
+  --cursor-crosshair: url('../assets/cursors/crosshair.png') 16 16, crosshair;
+  --cursor-not-allowed: url('../assets/cursors/not-allowed.png') 16 16, not-allowed;
+  --cursor-wait: url('../assets/cursors/wait.png') 16 16, wait;
+  --cursor-progress: url('../assets/cursors/progress.png') 1 1, progress;
+}
+
+html {
+  cursor: var(--cursor-default);
+}
+
+a[href],
+[role='option'],
+[role='menuitem'] {
+  cursor: var(--cursor-pointer);
+}
+
+input:not([type='checkbox'], [type='radio'], [type='range']),
+textarea {
+  cursor: var(--cursor-text);
+}
+
 body {
   background-color: var(--bg);
   background-image: linear-gradient(rgba(18, 15, 12, 0.88), rgba(18, 15, 12, 0.96)), url('../assets/background.avif');
@@ -32,13 +60,13 @@ input {
 }
 
 button {
-  cursor: pointer;
+  cursor: var(--cursor-pointer);
   background: none;
   border: none;
 }
 
 button:disabled {
-  cursor: not-allowed;
+  cursor: var(--cursor-not-allowed);
   opacity: 0.5;
 }
 

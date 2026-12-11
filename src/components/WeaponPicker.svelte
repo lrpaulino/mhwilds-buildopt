@@ -467,7 +467,7 @@
     height: 18px;
     margin: 0 8px 16px;
     touch-action: none;
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   .rar-track,
@@ -495,7 +495,7 @@
     border: 2px solid var(--bg);
     border-radius: 50%;
     background: var(--gold);
-    cursor: grab;
+    cursor: var(--cursor-move);
   }
 
   .filters :global(.rar-thumb:focus-visible) {
@@ -707,7 +707,7 @@
     flex-shrink: 0;
     align-self: center;
     border-radius: var(--radius-md);
-    cursor: zoom-in;
+    cursor: var(--cursor-pointer);
   }
 
   .card-art-btn:focus-visible {

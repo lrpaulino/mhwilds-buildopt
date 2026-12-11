@@ -199,7 +199,7 @@
     color: var(--ok);
     font-size: var(--fs-xs);
     font-weight: 700;
-    cursor: help;
+    cursor: var(--cursor-help);
   }
 
   .base img {
@@ -239,8 +239,15 @@
     align-self: stretch;
     width: 1.6rem;
     color: var(--text-3);
-    cursor: grab;
+    /* O svelte-dnd-action põe `cursor: grab` inline na alça; só !important vence */
+    cursor: var(--cursor-move) !important;
     touch-action: none;
+  }
+
+  /* Cópia que segue o mouse durante o arraste (também recebe cursor inline) */
+  :global(#dnd-action-dragged-el),
+  :global(#dnd-action-dragged-el *) {
+    cursor: var(--cursor-move) !important;
   }
 
   .handle:hover {
@@ -272,7 +279,7 @@
     font-size: var(--fs-md);
     text-overflow: ellipsis;
     white-space: nowrap;
-    cursor: help;
+    cursor: var(--cursor-help);
   }
 
   .tip-title {

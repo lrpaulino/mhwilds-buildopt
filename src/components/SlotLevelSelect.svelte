@@ -78,7 +78,7 @@
     width: 34px;
     height: 34px;
     border-radius: var(--radius-sm);
-    cursor: pointer;
+    cursor: var(--cursor-pointer);
   }
 
   :global(.sl-item img) {
