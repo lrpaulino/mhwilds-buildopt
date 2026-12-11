@@ -57,7 +57,8 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
-  for (int i = 0; i < 5; i++) {
+  // 4 camadas: a 5ª (1/32 da amplitude) não aparecia e custava 20% do ruído
+  for (int i = 0; i < 4; i++) {
     v += a * noise(p);
     p = p * 2.03 + vec2(17.1, 9.2);
     a *= 0.5;
@@ -73,6 +74,11 @@ float ridge(vec2 p, float sharp) {
 // Máscara da arma; uv com y para cima
 vec3 mask(vec2 uv) {
   return texture2D(uMask, vec2(uv.x, 1.0 - uv.y)).rgb;
+}
+
+// Alcance da aura (canal alfa da máscara): zero onde nenhum efeito chega, para pular o pixel
+float reach(vec2 uv) {
+  return texture2D(uMask, vec2(uv.x, 1.0 - uv.y)).a;
 }
 
 // Partículas: numa grade que se move com vel, ~density% das células têm um ponto que pisca
@@ -194,49 +200,42 @@ vec4 poison(vec2 uv, float t, float k) {
 #endif
 
 #ifdef USE_SLEEP
-// Sono: névoa densa que "respira", ondas hipnóticas saindo do contorno e orbes flutuando
+// Sono: névoa azul suave que "respira" e partículas pequenas subindo devagar
 vec4 sleep(vec2 uv, float t, float k) {
-  float breath = 0.8 + 0.2 * sin(t * 1.1);
-  vec2 d = vec2(0.0, -0.02) + (vec2(fbm(uv * 3.0 + t * 0.1), fbm(uv * 3.0 - t * 0.1)) - 0.5) * 0.07;
+  float breath = 0.75 + 0.25 * sin(t * 1.3);
+  vec2 d = vec2(0.0, -0.02) + (vec2(fbm(uv * 3.0 + t * 0.1), fbm(uv * 3.0 - t * 0.1)) - 0.5) * 0.06;
   vec3 m = mask(uv + d);
-  float mist = fbm(uv * 3.0 + vec2(t * 0.08, t * 0.12));
-  float f = (m.b * 1.4 + m.g * 0.45) * breath * (0.65 + 0.7 * mist) * k;
-  float a = smoothstep(0.1, 0.8, f);
-  vec3 col = mix(vec3(0.2, 0.22, 0.62), vec3(0.68, 0.7, 1.0), smoothstep(0.3, 0.9, f));
-  // ondas: pulsos largos de brilho saindo do contorno da arma, entortados pelo ruído
-  float band = m.b * 9.0 + t * 1.2 + (fbm(uv * 4.0 + vec2(t * 0.12, 0.0)) - 0.5) * 2.5;
-  float rip = pow(0.5 + 0.5 * sin(band), 3.0) * smoothstep(0.02, 0.2, m.b) * (1.0 - smoothstep(0.55, 0.95, m.b));
-  rip *= 0.45 * k;
-  // orbes grandes e suaves, subindo devagar e balançando
-  float s = particles(uv + vec2(0.02 * sin(t * 0.7 + uv.y * 6.0), 0.0), vec2(0.0, 0.1), 11.0, 0.24, 0.2, t, 17.0)
-          * smoothstep(0.02, 0.25, m.b) * 0.9 * k;
-  return vec4(col * a + vec3(0.72, 0.78, 1.0) * (rip + s), max(a, max(rip, s)));
+  float f = (m.b * 1.15 + m.g * 0.3) * breath * (0.6 + 0.6 * fbm(uv * 3.0 + vec2(t * 0.08, t * 0.12))) * k;
+  float a = smoothstep(0.12, 0.95, f) * 0.85;
+  vec3 col = mix(vec3(0.16, 0.2, 0.52), vec3(0.62, 0.66, 1.0), smoothstep(0.3, 0.9, f));
+  float s = particles(uv, vec2(0.05, 0.12), 14.0, 0.18, 0.12, t, 17.0) * smoothstep(0.03, 0.3, m.b) * 0.6 * k;
+  return vec4(col * a + vec3(0.75, 0.78, 1.0) * s, max(a, s));
 }
 #endif
 
 #ifdef USE_BLAST
 // Explosão: pó volátil grudado na arma que se carrega e detona em pontos dela.
-const float BLAST_PERIOD = 2.6;
 const float BLAST_CHARGE = 0.85; // segundos de carga antes de estourar
 const float BLAST_LIFE = 1.15;   // segundos do estouro
+// Estouros sorteados no JS a cada ciclo (elementAura.ts): x, y, segundos desde o início do ciclo, nº do ciclo.
+// Sortear aqui custaria 48 leituras da máscara por pixel, todas com o mesmo resultado.
+uniform vec4 uBlast[4];
+
+// Alcance dos estouros: as fagulhas voam para longe da arma, além do alcance da máscara
+float blastReach(vec2 uv) {
+  float near = 0.0;
+  for (int i = 0; i < 4; i++) near = max(near, step(length(uv - uBlast[i].xy), 0.36));
+  return max(reach(uv), near);
+}
 
 // Um estouro: carga (ponto pulsando cada vez mais rápido), clarão, bola de fogo irregular que
 // esfria do branco ao vermelho, onda de choque, fagulhas que caem e fumaça subindo.
 // light = quanto o estouro ilumina o halo da arma.
-vec4 blastEvent(vec2 uv, float t, float i, out float light) {
+vec4 blastEvent(vec2 uv, float t, float i, vec4 ev, out float light) {
   light = 0.0;
-  float cyc = t / BLAST_PERIOD + i * 0.29 + hash(vec2(i, 7.0)) * 0.2;
-  float n = floor(cyc);
-  float ph = fract(cyc) * BLAST_PERIOD;
-  // ponto do estouro: o primeiro sorteado que cai logo fora da silhueta (a aura fica atrás da
-  // imagem da arma, então um estouro sobre ela ficaria escondido)
-  vec2 c = vec2(-10.0);
-  for (int j = 0; j < 12; j++) {
-    float fj = float(j);
-    vec2 cand = vec2(hash(vec2(n + 0.3, i * 13.0 + fj)), hash(vec2(i * 5.0 + fj, n + 3.1))) * 0.7 + 0.15;
-    vec3 mc = mask(cand);
-    if (mc.r < 0.05 && mc.b > 0.3 && mc.b < 0.85) { c = cand; break; }
-  }
+  vec2 c = ev.xy;
+  float ph = ev.z;
+  float n = ev.w;
   vec2 d = uv - c;
   float r = length(d);
   if (c.x < -1.0 || r > 0.32) return vec4(0.0);
@@ -305,7 +304,7 @@ vec4 blast(vec2 uv, float t, float k) {
   float light = 0.0;
   for (int i = 0; i < 4; i++) {
     float l;
-    vec4 e = blastEvent(uv, t, float(i), l);
+    vec4 e = blastEvent(uv, t, float(i), uBlast[i], l);
     pops = pops + e * (1.0 - pops.a); // "por cima" em alfa pré-multiplicado
     light += l;
   }
@@ -324,6 +323,12 @@ vec4 blast(vec2 uv, float t, float k) {
 
 void main() {
   vec2 uv = vUv;
+#ifdef CULL
+  if (CULL(uv) < 0.004) {
+    gl_FragColor = vec4(0.0);
+    return;
+  }
+#endif
   vec4 c = AURA_A(uv, uTime, uK);
 #ifdef AURA_B
   // dois elementos: cada um de um lado, com a divisa ondulando
@@ -336,9 +341,10 @@ void main() {
 }
 `;
 
-/** Função GLSL que desenha cada elemento e o #define que a liga. */
-const ELEMENT_CALLS: Record<number, { flag: string; call: string }> = {
-  0: { flag: 'USE_FIRE', call: 'fire(uv, t, k)' },
+/** Função GLSL que desenha cada elemento, o #define que a liga e onde o efeito pode chegar. */
+const ELEMENT_CALLS: Record<number, { flag: string; call: string; cull?: string }> = {
+  // as chamas sobem: o pixel também acende se houver arma logo abaixo dele
+  0: { flag: 'USE_FIRE', call: 'fire(uv, t, k)', cull: 'max(reach(uv), reach(uv - vec2(0.0, 0.12)))' },
   1: { flag: 'USE_WATER', call: 'water(uv, t, k)' },
   2: { flag: 'USE_ELECTRIC', call: 'electric(uv, t, k, vec3(1.0, 0.82, 0.2), vec3(0.95, 0.97, 1.0), 14.0, 2.2)' },
   3: { flag: 'USE_ICE', call: 'ice(uv, t, k)' },
@@ -346,7 +352,7 @@ const ELEMENT_CALLS: Record<number, { flag: string; call: string }> = {
   5: { flag: 'USE_POISON', call: 'poison(uv, t, k)' },
   6: { flag: 'USE_ELECTRIC', call: 'electric(uv, t, k, vec3(0.95, 0.75, 0.1), vec3(1.0, 0.92, 0.5), 20.0, 1.1)' },
   7: { flag: 'USE_SLEEP', call: 'sleep(uv, t, k)' },
-  8: { flag: 'USE_BLAST', call: 'blast(uv, t, k)' },
+  8: { flag: 'USE_BLAST', call: 'blast(uv, t, k)', cull: 'blastReach(uv)' },
 };
 
 /** Shader de fragmento só com o(s) elemento(s) pedido(s) (um ou dois índices de AURA_MODES). */
@@ -355,5 +361,7 @@ export function fragmentShader(modes: number[]): string {
   const defines = [...new Set([a, b].filter(Boolean).map((e) => `#define ${e!.flag}`))];
   defines.push(`#define AURA_A(uv, t, k) ${a.call}`);
   if (b) defines.push(`#define AURA_B(uv, t, k) ${b.call}`);
+  // Com um elemento só, pula os pixels onde ele não chega (com dois, a divisa complica: desenha tudo)
+  else defines.push(`#define CULL(uv) ${a.cull ?? 'reach(uv)'}`);
   return defines.join('\n') + '\n' + FRAGMENT_BODY;
 }

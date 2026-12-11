@@ -22,7 +22,7 @@
     weaponKindLabel,
   } from '../lib/labels.ts';
   import type { Skill, Weapon } from '../lib/types.ts';
-  import { auraLayers, prewarmAura } from '../lib/aura/elementAura.ts';
+  import { auraLayers, prepareAura } from '../lib/aura/elementAura.ts';
   import { withViewTransition } from '../lib/viewTransition.ts';
   import SharpnessBar from './SharpnessBar.svelte';
   import SlotLevelSelect from './SlotLevelSelect.svelte';
@@ -310,7 +310,7 @@
               alt=""
               style:view-transition-name={zoomOpen ? undefined : HERO}
               onerror={() => (failedImage = current.id)}
-              {@attach () => prewarmAura(weaponImageUrl(current.id), auraLayers(current.specials))}
+              {@attach () => void prepareAura(weaponImageUrl(current.id), auraLayers(current.specials))}
             />
           </button>
           <WeaponZoom
