@@ -60,6 +60,7 @@
 <ol
   class="list"
   aria-label="Habilidades em ordem de prioridade"
+  data-tour="priority-list"
   use:dragHandleZone={{ items: shown, flipDurationMs: ANIMATION_MS, dropTargetStyle: {} }}
   {onconsider}
   {onfinalize}

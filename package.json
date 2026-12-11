@@ -23,6 +23,7 @@
     "@lucide/svelte": "^1.88.0",
     "bits-ui": "^2.24.0",
     "comlink": "^4.4.2",
+    "driver.js": "^1.14.0",
     "fuse.js": "^7.1.0",
     "highs": "^1.16.0",
     "idb-keyval": "^6.3.0",

@@ -74,51 +74,53 @@
 </script>
 
 <div class="picker">
-  <div class="row-head">
-    <span class="label">Filtrar Habilidades por Categoria</span>
-    <button type="button" class="btn-text" onclick={toggleAll}>
-      {categories.length === ALL.length ? 'Desmarcar todas' : 'Marcar todas'}
-    </button>
-  </div>
-  <ToggleGroup.Root type="multiple" bind:value={categories} class="cat-grid" aria-label="Categorias de habilidade">
-    {#each CATEGORIES as cat (cat.kind)}
-      <ToggleGroup.Item value={cat.kind} class="cat-btn" aria-label={cat.label}>
-        <img src={iconUrl(cat.kind)} alt="" />
-        <span>{cat.label}</span>
-      </ToggleGroup.Item>
-    {/each}
-  </ToggleGroup.Root>
+  <div class="search-block" data-tour="skill-search">
+    <div class="row-head">
+      <span class="label">Filtrar Habilidades por Categoria</span>
+      <button type="button" class="btn-text" onclick={toggleAll}>
+        {categories.length === ALL.length ? 'Desmarcar todas' : 'Marcar todas'}
+      </button>
+    </div>
+    <ToggleGroup.Root type="multiple" bind:value={categories} class="cat-grid" aria-label="Categorias de habilidade">
+      {#each CATEGORIES as cat (cat.kind)}
+        <ToggleGroup.Item value={cat.kind} class="cat-btn" aria-label={cat.label}>
+          <img src={iconUrl(cat.kind)} alt="" />
+          <span>{cat.label}</span>
+        </ToggleGroup.Item>
+      {/each}
+    </ToggleGroup.Root>
 
-  <SearchSelect
-    items={visible}
-    label={(s) => s.name}
-    searchText={(s) => `${s.name} ${s.description}`}
-    placeholder={visible.length ? 'Buscar habilidade por nome ou efeito…' : 'Nenhuma categoria marcada'}
-    ariaLabel="Buscar e adicionar habilidade"
-    picked={selected}
-    onpick={(s) => onadd([s.id])}
-  >
-    {#snippet detail(s)}
-      {@const b = base.get(s.id)}
-      <strong class="tip-title">{s.name}</strong>
-      <span class="tip-meta">
-        Nível máximo {s.maxLevel}
-        {#if b}· arma e amuleto já dão +{b.weapon + b.charm}{/if}
-        {#if selected.has(s.id)}· já está na lista{/if}
-      </span>
-      <span class="tip-desc">{s.description}</span>
-    {/snippet}
-    {#snippet option(s)}
-      <img class="skill-icon" src={iconUrl(s.iconKind)} alt="" />
-      <span class="opt-text">
-        <span class="opt-name">{s.name} <small>máx. {s.maxLevel}</small></span>
-        <span class="opt-desc">{s.description}</span>
-      </span>
-    {/snippet}
-  </SearchSelect>
+    <SearchSelect
+      items={visible}
+      label={(s) => s.name}
+      searchText={(s) => `${s.name} ${s.description}`}
+      placeholder={visible.length ? 'Buscar habilidade por nome ou efeito…' : 'Nenhuma categoria marcada'}
+      ariaLabel="Buscar e adicionar habilidade"
+      picked={selected}
+      onpick={(s) => onadd([s.id])}
+    >
+      {#snippet detail(s)}
+        {@const b = base.get(s.id)}
+        <strong class="tip-title">{s.name}</strong>
+        <span class="tip-meta">
+          Nível máximo {s.maxLevel}
+          {#if b}· arma e amuleto já dão +{b.weapon + b.charm}{/if}
+          {#if selected.has(s.id)}· já está na lista{/if}
+        </span>
+        <span class="tip-desc">{s.description}</span>
+      {/snippet}
+      {#snippet option(s)}
+        <img class="skill-icon" src={iconUrl(s.iconKind)} alt="" />
+        <span class="opt-text">
+          <span class="opt-name">{s.name} <small>máx. {s.maxLevel}</small></span>
+          <span class="opt-desc">{s.description}</span>
+        </span>
+      {/snippet}
+    </SearchSelect>
+  </div>
 
   {#if granted.length > 0}
-    <div class="granted">
+    <div class="granted" data-tour="skill-granted">
       <span class="label">Já garantidas pela arma e amuleto</span>
       <div class="granted-list">
         {#each granted as g (g.skill.id)}
@@ -143,7 +145,7 @@
     </div>
   {/if}
 
-  <div class="presets">
+  <div class="presets" data-tour="skill-presets">
     <span class="label">Perfis</span>
     {#each groups as g (g.title)}
       <div class="preset-group" role="group" aria-label="Perfis: {g.title}">
@@ -179,6 +181,12 @@
 
 <style>
   .picker {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-2);
+  }
+
+  .search-block {
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);

@@ -18,6 +18,8 @@
     collapsible?: boolean;
     open?: boolean;
     summary?: Snippet;
+    /** Âncora do tutorial (`data-tour`). */
+    tour?: string;
     children: Snippet;
   }
 
@@ -31,6 +33,7 @@
     collapsible = false,
     open = $bindable(false),
     summary,
+    tour,
     children,
   }: Props = $props();
 
@@ -60,7 +63,12 @@
 {/snippet}
 
 {#if collapsible}
-  <Accordion.Root type="single" bind:value={() => (open ? ITEM : ''), (v) => (open = v === ITEM)} class="panel">
+  <Accordion.Root
+    type="single"
+    bind:value={() => (open ? ITEM : ''), (v) => (open = v === ITEM)}
+    class="panel"
+    data-tour={tour}
+  >
     <Accordion.Item value={ITEM}>
       <Accordion.Header level={2} class="acc-header">
         <Accordion.Trigger class="acc-trigger">
@@ -75,7 +83,7 @@
     </Accordion.Item>
   </Accordion.Root>
 {:else}
-  <section class="panel">
+  <section class="panel" data-tour={tour}>
     <header>
       {@render heading(false)}
       {#if actions}<div class="actions">{@render actions()}</div>{/if}

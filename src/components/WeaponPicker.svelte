@@ -148,7 +148,13 @@
 {/snippet}
 
 <div class="weapon-picker">
-  <ToggleGroup.Root type="single" bind:value={() => kind, setKind} class="kind-grid" aria-label="Tipo de arma">
+  <ToggleGroup.Root
+    type="single"
+    bind:value={() => kind, setKind}
+    class="kind-grid"
+    aria-label="Tipo de arma"
+    data-tour="weapon-kinds"
+  >
     {#each WEAPON_KINDS as k (k.kind)}
       <Tip text={k.label} side="bottom" action>
         {#snippet trigger(tipProps)}
@@ -171,7 +177,7 @@
       <span class="count">{matching.length} {matching.length === 1 ? 'arma' : 'armas'}</span>
     </div>
 
-    <div class="filters">
+    <div class="filters" data-tour="weapon-filters">
       <span class="label" id="rarity-label">Raridade</span>
       <Slider.Root
         type="single"
@@ -260,43 +266,45 @@
       </div>
     </div>
 
-    <SearchSelect
-      items={filtered}
-      bind:value
-      label={(w) => w.name}
-      {searchText}
-      placeholder="Buscar arma por nome, elemento ou habilidade…"
-      ariaLabel="Arma"
-    >
-      {#snippet detail(w)}
-        <strong class="tip-title">{w.name}</strong>
-        <span class="tip-meta">{weaponKindLabel(w.kind)} · Raridade {w.rarity}</span>
-        <span class="tip-stats">
-          <img src={statIconUrl('attack')} alt="Ataque" />{w.attack}
-          <img src={statIconUrl('affinity')} alt="Afinidade" />{w.affinity > 0 ? '+' : ''}{w.affinity}%
+    <div data-tour="weapon-search">
+      <SearchSelect
+        items={filtered}
+        bind:value
+        label={(w) => w.name}
+        {searchText}
+        placeholder="Buscar arma por nome, elemento ou habilidade…"
+        ariaLabel="Arma"
+      >
+        {#snippet detail(w)}
+          <strong class="tip-title">{w.name}</strong>
+          <span class="tip-meta">{weaponKindLabel(w.kind)} · Raridade {w.rarity}</span>
+          <span class="tip-stats">
+            <img src={statIconUrl('attack')} alt="Ataque" />{w.attack}
+            <img src={statIconUrl('affinity')} alt="Afinidade" />{w.affinity > 0 ? '+' : ''}{w.affinity}%
+            {@render specials(w)}
+            {@render slots(w.slots)}
+          </span>
+          {#if w.skills.length > 0}
+            <span class="tip-meta">{w.skills.map(([id, lv]) => `${skillName(id)} +${lv}`).join(' · ')}</span>
+          {/if}
+        {/snippet}
+        {#snippet leading(w)}
+          <span class="rarity" data-r={w.rarity}>R{w.rarity}</span>
+        {/snippet}
+        {#snippet option(w)}
+          <img class="kind-icon" src={weaponIconUrl(w.kind)} alt={weaponKindLabel(w.kind)} />
+          <span class="rarity" data-r={w.rarity}>R{w.rarity}</span>
+          <span class="opt-name">{w.name}</span>
           {@render specials(w)}
           {@render slots(w.slots)}
-        </span>
-        {#if w.skills.length > 0}
-          <span class="tip-meta">{w.skills.map(([id, lv]) => `${skillName(id)} +${lv}`).join(' · ')}</span>
-        {/if}
-      {/snippet}
-      {#snippet leading(w)}
-        <span class="rarity" data-r={w.rarity}>R{w.rarity}</span>
-      {/snippet}
-      {#snippet option(w)}
-        <img class="kind-icon" src={weaponIconUrl(w.kind)} alt={weaponKindLabel(w.kind)} />
-        <span class="rarity" data-r={w.rarity}>R{w.rarity}</span>
-        <span class="opt-name">{w.name}</span>
-        {@render specials(w)}
-        {@render slots(w.slots)}
-      {/snippet}
-    </SearchSelect>
+        {/snippet}
+      </SearchSelect>
+    </div>
 
     {#if current}
       {@const details = kindDetails(current)}
       {@const hasImage = failedImage !== current.id}
-      <div class="weapon-card">
+      <div class="weapon-card" data-tour="weapon-card">
         {#if hasImage}
           <button
             type="button"
