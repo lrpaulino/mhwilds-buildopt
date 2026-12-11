@@ -1,0 +1,72 @@
+/* Tokens de design: único lugar com cores, fontes, espaços e raios. */
+:root {
+  color-scheme: dark;
+
+  /* Superfícies */
+  --bg: #120f0c;
+  --surface: rgba(28, 24, 20, 0.92);
+  --surface-raised: rgba(40, 34, 28, 0.95);
+  --surface-sunken: rgba(0, 0, 0, 0.25);
+  --surface-hover: rgba(223, 192, 124, 0.06);
+  --overlay: rgba(18, 15, 12, 0.98);
+
+  /* Bordas */
+  --border: #4a3b2a;
+  --border-strong: #8a6d40;
+
+  /* Texto */
+  --text: #f0e6d2;
+  --text-2: #b5a48b;
+  --text-3: #7a6b58;
+
+  /* Destaques */
+  --gold: #dfc07c;
+  --gold-bright: #f5d58b;
+  --gold-dim: #9e824c;
+  --gold-soft: rgba(223, 192, 124, 0.12);
+  --ok: #8ab89a;
+  --ok-soft: rgba(138, 184, 154, 0.15);
+  --warn: #e0b25a;
+  --danger: #d46a5c;
+  --danger-soft: rgba(212, 106, 92, 0.14);
+  --on-gold: #120f0c;
+
+  /* Raridade */
+  --rar-low: #4f7356;
+  --rar-5: #3b75a6;
+  --rar-6: #8456b0;
+  --rar-7: #9a6220;
+  --rar-8: #b4463c;
+
+  /* Tipografia */
+  --font-title: 'Cinzel', serif;
+  --font-body: 'Outfit', system-ui, sans-serif;
+  --fs-xs: 0.72rem;
+  --fs-sm: 0.82rem;
+  --fs-md: 0.92rem;
+  --fs-lg: 1.1rem;
+
+  /* Espaço */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.5rem;
+
+  /* Forma */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  --glow: 0 0 10px rgba(223, 192, 124, 0.1);
+  --focus: 0 0 0 2px var(--gold-dim);
+
+  /* Camadas */
+  --z-sticky: 10;
+  --z-popover: 100;
+  --z-modal: 200;
+
+  /* Layout */
+  --header-h: 3.25rem;
+  --bottom-bar-h: 3.5rem;
+}

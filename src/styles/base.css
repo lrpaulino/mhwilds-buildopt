@@ -1,0 +1,172 @@
+/* Base global: reset, corpo da página e conteúdo dos componentes do Bits UI,
+   que é renderizado em portais fora do escopo dos componentes. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--bg);
+  background-image: linear-gradient(rgba(18, 15, 12, 0.88), rgba(18, 15, 12, 0.96)), url('../assets/background.avif');
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: none;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+img {
+  display: block;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--gold-dim);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Botões primitivos, usados em vários componentes. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0.4rem var(--sp-3);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+}
+.btn:hover:not(:disabled) {
+  border-color: var(--gold-dim);
+  color: var(--gold-bright);
+}
+
+.btn-text {
+  padding: 0.1rem 0.3rem;
+  border-radius: var(--radius-sm);
+  color: var(--gold-dim);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.btn-text:hover {
+  color: var(--gold);
+  text-decoration: underline;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--gold);
+}
+.icon-btn.danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.icon-btn[aria-pressed='true'] {
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
+/* Pílula de raridade (R1–R8). */
+.rarity {
+  display: inline-block;
+  flex-shrink: 0;
+  min-width: 1.9rem;
+  padding: 0 0.3rem;
+  border-radius: var(--radius-sm);
+  background: var(--rar-low);
+  color: #fff;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  text-align: center;
+}
+.rarity[data-r='5'] {
+  background: var(--rar-5);
+}
+.rarity[data-r='6'] {
+  background: var(--rar-6);
+}
+.rarity[data-r='7'] {
+  background: var(--rar-7);
+}
+.rarity[data-r='8'] {
+  background: var(--rar-8);
+}
+
+/* View Transitions (ver src/lib/viewTransition.ts): a imagem da arma "voa" do cartão para o modal. */
+::view-transition-group(weapon-hero) {
+  animation-duration: 0.42s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.26s;
+}

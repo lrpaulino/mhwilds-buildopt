@@ -1,47 +1,11 @@
-# --- Python ---
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-
-# --- Ambientes virtuais ---
-.venv/
-venv/
-env/
-ENV/
-env.bak/
-venv.bak/
-.python-version
-
-# --- Build / distribuição ---
-build/
+# --- Node / Vite ---
+node_modules/
 dist/
-*.egg-info/
-.eggs/
-wheels/
-share/python-wheels/
+*.local
+.vite/
 
-# --- Testes e cobertura ---
-.pytest_cache/
-.coverage
-.coverage.*
-htmlcov/
-.tox/
-.nox/
-.hypothesis/
-
-# --- Caches de ferramentas ---
-.mypy_cache/
-.dmypy.json
-.ruff_cache/
-.pytype/
-.cython_debug/
-
-# --- Jupyter ---
-.ipynb_checkpoints/
-
-# --- Dados baixados/cacheados da API ---
-data/
+# --- Cache de dados brutos da versão Python antiga ---
+/data/
 
 # --- Variáveis de ambiente e segredos ---
 .env
@@ -52,6 +16,7 @@ data/
 # --- Logs ---
 *.log
 logs/
+npm-debug.log*
 
 # --- IDE / editores ---
 .vscode/
@@ -64,3 +29,6 @@ logs/
 .DS_Store
 Thumbs.db
 desktop.ini
+dev-dist/
+playwright-report/
+test-results/
