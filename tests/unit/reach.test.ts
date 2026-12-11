@@ -143,6 +143,68 @@ describe('SkillReach', () => {
   });
 });
 
+describe('SkillReach com bônus de conjunto e de grupo', () => {
+  const bonus = (id: number, name: string, kind: 'set' | 'group', pieces: number[]): Skill => ({
+    ...skill(id, name, kind, pieces.length),
+    levels: pieces.map((n, i) => ({ level: i + 1, description: '', pieces: n })),
+  });
+  const kinds = ['head', 'chest', 'arms', 'waist', 'legs'] as const;
+  // Uma peça de cada tipo com o conjunto (5) e o grupo (6), e uma peça comum de cada tipo
+  const setData: GameData = {
+    ...data,
+    skills: [bonus(5, 'Força de Teste', 'set', [2, 4]), bonus(6, 'Pelica de Teste', 'group', [3])],
+    armor: kinds.flatMap((kind, i) => [
+      {
+        id: 100 + i,
+        name: `Peça ${kind}`,
+        kind,
+        slots: [],
+        skills: [
+          [5, 1],
+          [6, 1],
+        ] as [number, number][],
+      },
+      { id: 200 + i, name: `Comum ${kind}`, kind, slots: [], skills: [] },
+    ]),
+    charms: [],
+    decorations: [],
+  };
+  const reach = new SkillReach(setData);
+  /** Exclui as peças do conjunto além das `n` primeiras. */
+  const withPieces = (n: number) => rules({ excludedArmor: new Set(kinds.slice(n).map((_, i) => 100 + n + i)) });
+
+  it('o nível vem das peças, não da soma: 1, 2 e 4 peças', () => {
+    expect(reach.limits(rules()).get(5)).toMatchObject({ armor: 5, max: 2 });
+    expect(reach.limits(rules()).get(6)).toMatchObject({ armor: 5, max: 1 });
+    expect(reach.limits(withPieces(4)).get(5)).toMatchObject({ armor: 4, max: 2 });
+    expect(reach.limits(withPieces(3)).get(5)).toMatchObject({ armor: 3, max: 1 });
+    expect(reach.limits(withPieces(3)).get(6)).toMatchObject({ armor: 3, max: 1 });
+    expect(reach.limits(withPieces(2)).get(5)).toMatchObject({ armor: 2, max: 1 });
+    expect(reach.limits(withPieces(2)).get(6)).toMatchObject({ armor: 2, max: 0 });
+    expect(reach.limits(withPieces(1)).get(5)).toMatchObject({ armor: 1, max: 0 });
+  });
+
+  it('avisa quando as peças livres não bastam', () => {
+    expect(reach.check(withPieces(4), [{ id: 5, minLevel: 2 }]).size).toBe(0);
+    const level = reach.check(withPieces(3), [{ id: 5, minLevel: 2 }]).get(5);
+    expect(level).toMatchObject({ kind: 'level', max: 1 });
+    expect(level?.message).toContain('exige 4 peças, mas só 3 peças do conjunto cabem na build');
+
+    expect(reach.unreachable(withPieces(2)).get(6)?.message).toBe(
+      'Bônus de grupo: o nível 1 pede 3 peças, e as peças excluídas só deixam 2 peças livres.',
+    );
+    expect(reach.unreachable(withPieces(2)).has(5)).toBe(false);
+    expect(reach.check(withPieces(1), [{ id: 5, minLevel: null }]).get(5)).toMatchObject({ kind: 'none', max: 0 });
+
+    // Peças comuns travadas em quatro tipos: sobra uma peça do conjunto
+    const locked = rules({ lockedArmor: [200, 201, 202, 203] });
+    expect(reach.unreachable(locked).get(5)?.message).toBe(
+      'Bônus de conjunto: o nível 1 pede 2 peças, e as peças travadas só deixam 1 peça livre.',
+    );
+    expect(reach.limits(rules({ lockedArmor: [200] })).get(5)?.max).toBe(2);
+  });
+});
+
 describe('SkillReach com os dados reais', () => {
   const real: GameData = JSON.parse(readFileSync(new URL('../../public/data/gamedata.json', import.meta.url), 'utf8'));
   let highs: Highs;
@@ -171,5 +233,29 @@ describe('SkillReach com os dados reais', () => {
       }
     }
     expect(warned).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('o limite dos bônus de conjunto e de grupo bate com o otimizador', () => {
+    const reach = new SkillReach(real);
+    const optimizer = new BuildOptimizer(real);
+    const weapon = real.weapons.find((w) => w.rarity === 8)!;
+    for (const kind of ['set', 'group'] as const) {
+      const s = real.skills.find((x) => x.kind === kind)!;
+      const carriers = real.armor.filter((a) => a.skills.some(([sid]) => sid === s.id));
+      for (const n of [1, 2, 4, 5]) {
+        // Mantém as peças do bônus em `n` tipos de armadura
+        const keptKinds = [...new Set(carriers.map((a) => a.kind))].slice(0, n);
+        const excluded = carriers.filter((a) => !keptKinds.includes(a.kind)).map((a) => a.id);
+        const r = rules({ weapon, excludedArmor: new Set(excluded) });
+        const max = reach.limits(r).get(s.id)?.max ?? 0;
+        const result = optimizer.optimize(highs, {
+          weaponId: weapon.id,
+          charmId: null,
+          targets: [{ id: s.id, minLevel: null }],
+          excludedArmor: excluded,
+        });
+        expect(result.skills.find((x) => x.id === s.id)?.level ?? 0, `${s.name} com ${n} peça(s)`).toBe(max);
+      }
+    }
   }, 60_000);
 });

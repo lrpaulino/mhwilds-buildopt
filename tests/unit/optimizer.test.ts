@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import loadHighs, { type Highs } from 'highs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { levelFromPieces, pieceThresholds } from '../../src/lib/bonus.ts';
 import { assignDecosAcrossPieces, assignDecosToSlots, BuildOptimizer } from '../../src/lib/optimizer.ts';
 import type { Decoration, GameData, OptimizeRequest, OptimizeResult } from '../../src/lib/types.ts';
 
@@ -18,6 +19,7 @@ beforeAll(async () => {
 });
 
 const armorById = new Map(data.armor.map((a) => [a.id, a]));
+const skillById = new Map(data.skills.map((s) => [s.id, s]));
 const decoById = new Map(data.decorations.map((d) => [d.id, d]));
 const rarity8Weapon = data.weapons.find((w) => w.rarity === 8 && w.slots.length === 3)!;
 // Reforço de Ataque, Exploração de Fraqueza, Reforço Crítico, Olho Crítico, Ataque de Fogo
@@ -42,19 +44,41 @@ function expectValidBuild(r: OptimizeResult) {
   for (const s of r.skills) {
     const raw = s.sources.reduce((acc, src) => acc + src.level, 0);
     expect(s.rawLevel).toBe(raw);
-    expect(s.level).toBe(Math.min(raw, s.maxLevel));
-    expect(s.overflow).toBe(Math.max(0, raw - s.maxLevel));
+    const thresholds = pieceThresholds(skillById.get(s.id));
+    if (thresholds) {
+      // Bônus de conjunto/grupo: o nível vem do número de peças, nunca da soma direta
+      expect(s.level).toBe(levelFromPieces(thresholds, raw));
+      expect(s.overflow).toBe(0);
+      if (!s.isTarget) expect(raw).toBeGreaterThanOrEqual(thresholds[0]);
+    } else {
+      expect(s.level).toBe(Math.min(raw, s.maxLevel));
+      expect(s.overflow).toBe(Math.max(0, raw - s.maxLevel));
+    }
   }
 }
 
+// O otimizador Python somava as peças dos bônus de conjunto e de grupo como níveis. Nos casos que
+// pedem um bônus, só valem os alvos acima do primeiro bônus da lista, e só se nenhum bônus tiver
+// nível mínimo: a prioridade lexicográfica garante que esses níveis não mudam. Os casos sem solução
+// continuam valendo inteiros, porque exigir as peças só restringe o modelo.
+const isBonus = (id: number) => pieceThresholds(skillById.get(id)) !== null;
+const parityCases = parity.cases.flatMap((c, i) => {
+  const first = c.targets.findIndex((t) => isBonus(t.id));
+  if (c.expected === null || first < 0) return [[i, c, c.targets.length] as const];
+  if (first === 0 || c.targets.some((t) => isBonus(t.id) && t.minLevel != null)) return [];
+  return [[i, c, first] as const];
+});
+
 describe('paridade com o otimizador Python original', () => {
-  it.each(parity.cases.map((c, i) => [i, c] as const))('caso %i', (_, c) => {
+  it('ainda compara a maior parte dos casos', () => expect(parityCases.length).toBe(16));
+
+  it.each(parityCases)('caso %i', (_, c, compared) => {
     if (c.expected === null) {
       expect(() => optimizer.optimize(highs, c)).toThrow(/Não foi possível/);
       return;
     }
     const r = optimizer.optimize(highs, c);
-    expect(targetLevels(r, c)).toEqual(c.expected);
+    expect(targetLevels(r, c).slice(0, compared)).toEqual(c.expected.slice(0, compared));
     expectValidBuild(r);
   });
 });
@@ -110,6 +134,92 @@ describe('restrições', () => {
     expect(() => optimizer.optimize(highs, { ...base, targets: [] })).toThrow(/pelo menos uma/);
     expect(() => optimizer.optimize(highs, { ...base, weaponId: -1 })).toThrow(/não foi encontrada/);
     expect(() => optimizer.optimize(highs, { ...base, charmId: -1 })).toThrow(/Amuleto/);
+  });
+});
+
+describe('bônus de conjunto e de grupo', () => {
+  const base = { weaponId: rarity8Weapon.id, charmId: null };
+  const bonus = (kind: 'set' | 'group') =>
+    data.skills.find(
+      (s) => s.kind === kind && data.armor.filter((a) => a.skills.some(([id]) => id === s.id)).length >= 5,
+    )!;
+  const setSkill = bonus('set');
+  const groupSkill = bonus('group');
+  const carriers = (id: number) => data.armor.filter((a) => a.skills.some(([sid]) => sid === id));
+  /** Exclui todas as peças com o bônus, menos uma em cada um de `count` tipos. */
+  const keepPieces = (id: number, count: number) => {
+    const kept = new Map<string, number>();
+    for (const a of carriers(id)) if (!kept.has(a.kind) && kept.size < count) kept.set(a.kind, a.id);
+    const keep = new Set(kept.values());
+    return carriers(id)
+      .filter((a) => !keep.has(a.id))
+      .map((a) => a.id);
+  };
+  const piecesOf = (r: OptimizeResult, id: number) =>
+    r.armor.filter((a) => armorById.get(a.id)!.skills.some(([sid]) => sid === id)).length;
+
+  it('os dados trazem os limiares de peças', () => {
+    expect(pieceThresholds(setSkill)).toEqual([2, 4]);
+    expect(pieceThresholds(groupSkill)).toEqual([3]);
+    expect(pieceThresholds(skillById.get(3))).toBeNull();
+    expect([0, 1, 2, 3, 4, 5].map((n) => levelFromPieces([2, 4], n))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('conjunto pedido traz 4 peças para o nível 2', () => {
+    const req = { ...base, targets: [{ id: setSkill.id, minLevel: null }] };
+    const r = optimizer.optimize(highs, req);
+    expect(piecesOf(r, setSkill.id)).toBeGreaterThanOrEqual(4);
+    expect(r.skills.find((s) => s.id === setSkill.id)).toMatchObject({ level: 2, status: 'target_acquired' });
+    expectValidBuild(r);
+  });
+
+  it('com 2 peças possíveis, o conjunto fica no nível 1', () => {
+    const req = { ...base, targets: [{ id: setSkill.id, minLevel: null }], excludedArmor: keepPieces(setSkill.id, 2) };
+    const r = optimizer.optimize(highs, req);
+    expect(r.skills.find((s) => s.id === setSkill.id)).toMatchObject({ level: 1, rawLevel: 2 });
+    expectValidBuild(r);
+    expect(() => optimizer.optimize(highs, { ...req, targets: [{ id: setSkill.id, minLevel: 2 }] })).toThrow(
+      /Não foi possível/,
+    );
+  });
+
+  it('uma peça só não ativa o conjunto', () => {
+    const req = { ...base, targets: [{ id: setSkill.id, minLevel: null }], excludedArmor: keepPieces(setSkill.id, 1) };
+    const r = optimizer.optimize(highs, req);
+    expect(r.skills.find((s) => s.id === setSkill.id)).toMatchObject({ level: 0, status: 'target_unacquired' });
+    expectValidBuild(r);
+    expect(() => optimizer.optimize(highs, { ...req, targets: [{ id: setSkill.id, minLevel: 1 }] })).toThrow(
+      /Não foi possível/,
+    );
+  });
+
+  it('grupo pede 3 peças', () => {
+    const req = { ...base, targets: [{ id: groupSkill.id, minLevel: 1 }] };
+    const r = optimizer.optimize(highs, req);
+    expect(piecesOf(r, groupSkill.id)).toBeGreaterThanOrEqual(3);
+    expect(r.skills.find((s) => s.id === groupSkill.id)?.level).toBe(1);
+    expectValidBuild(r);
+
+    const two = { ...req, excludedArmor: keepPieces(groupSkill.id, 2) };
+    expect(() => optimizer.optimize(highs, two)).toThrow(/Não foi possível/);
+    const lone = optimizer.optimize(highs, { ...two, targets: [{ id: groupSkill.id, minLevel: null }] });
+    expect(lone.skills.find((s) => s.id === groupSkill.id)?.level).toBe(0);
+    expectValidBuild(lone);
+  });
+
+  it('o resumo não mostra bônus de outros conjuntos com uma peça só', () => {
+    const r = optimizer.optimize(highs, { ...base, targets: damageTargets });
+    expectValidBuild(r);
+    const bonuses = data.skills.filter((s) => pieceThresholds(s));
+    const worn = bonuses.filter((s) => piecesOf(r, s.id) > 0);
+    expect(worn.length).toBeGreaterThan(0);
+    for (const s of worn) {
+      const active = levelFromPieces(pieceThresholds(s)!, piecesOf(r, s.id)) > 0;
+      expect(
+        r.skills.some((x) => x.id === s.id),
+        `${s.name}: ${piecesOf(r, s.id)} peça(s)`,
+      ).toBe(active);
+    }
   });
 });
 

@@ -17,6 +17,7 @@ import type {
   SlotEntry,
   Weapon,
 } from './types.ts';
+import { levelFromPieces, pieceThresholds } from './bonus.ts';
 
 const ARMOR_KINDS: ArmorKind[] = ['head', 'chest', 'arms', 'waist', 'legs'];
 const KIND_LABEL: Record<string, string> = {
@@ -108,6 +109,11 @@ export class BuildOptimizer {
     return this.skillById.get(skillId)?.maxLevel ?? DEFAULT_MAX_LEVEL;
   }
 
+  /** Peças exigidas por nível, nos bônus de conjunto e de grupo (null nas demais habilidades). */
+  thresholds(skillId: number): number[] | null {
+    return pieceThresholds(this.skillById.get(skillId));
+  }
+
   skillName(skillId: number): string {
     return this.skillById.get(skillId)?.name ?? `Habilidade ${skillId}`;
   }
@@ -196,24 +202,52 @@ export class BuildOptimizer {
 
     const objective: Linear = new Map();
     const bounds: string[] = [];
+    const thresholdVars: string[] = [];
     const n = req.targets.length;
 
     // C5/C6. Nível efetivo das habilidades alvo: 0 ≤ e_s ≤ L_s, e_s ≤ r_s, e_s ≥ m_s
     req.targets.forEach((t, rank) => {
       const sid = t.id;
-      const maxLv = this.maxLevel(sid);
-      const expr: Linear = new Map([[`e${sid}`, 1]]);
-      rawExpr.get(sid)?.forEach((coef, name) => addTerm(expr, name, -coef));
-      row(expr, '<=', rawConst.get(sid) ?? 0);
+      const thresholds = this.thresholds(sid);
+      let maxLv = this.maxLevel(sid);
+      if (thresholds) {
+        // Bônus de conjunto/grupo: r_s conta as peças, e o nível k só vale com P_k peças.
+        // z_{s,k} binária: P_k·z_{s,k} ≤ r_s, z_{s,k+1} ≤ z_{s,k}; e_s ≤ Σ_k z_{s,k}
+        maxLv = Math.min(maxLv, thresholds.length);
+        const level: Linear = new Map([[`e${sid}`, 1]]);
+        thresholds.forEach((pieces, k) => {
+          const z = `z${sid}_${k}`;
+          thresholdVars.push(z);
+          addTerm(level, z, -1);
+          const reach: Linear = new Map([[z, pieces]]);
+          rawExpr.get(sid)?.forEach((coef, name) => addTerm(reach, name, -coef));
+          row(reach, '<=', rawConst.get(sid) ?? 0);
+          if (k > 0)
+            row(
+              new Map([
+                [z, 1],
+                [`z${sid}_${k - 1}`, -1],
+              ]),
+              '<=',
+              0,
+            );
+        });
+        row(level, '<=', 0);
+      } else {
+        const expr: Linear = new Map([[`e${sid}`, 1]]);
+        rawExpr.get(sid)?.forEach((coef, name) => addTerm(expr, name, -coef));
+        row(expr, '<=', rawConst.get(sid) ?? 0);
+      }
 
       const minReq = t.minLevel != null ? Math.min(t.minLevel, maxLv) : 0;
       bounds.push(` ${minReq > 0 ? minReq : 0} <= e${sid} <= ${maxLv}`);
       addTerm(objective, `e${sid}`, BASE_WEIGHT ** (n - 1 - rank));
     });
 
-    // C7. Excedente acima do teto: o_s ≥ r_s − L_s (só onde r_s depende de variáveis)
+    // C7. Excedente acima do teto: o_s ≥ r_s − L_s (só onde r_s depende de variáveis).
+    // Peças a mais de um conjunto não são pontos desperdiçados: os bônus ficam de fora.
     for (const [sid, lin] of rawExpr) {
-      if (lin.size === 0) continue;
+      if (lin.size === 0 || this.thresholds(sid)) continue;
       const expr: Linear = new Map([[`o${sid}`, 1]]);
       lin.forEach((coef, name) => addTerm(expr, name, -coef));
       row(expr, '>=', (rawConst.get(sid) ?? 0) - this.maxLevel(sid));
@@ -230,7 +264,11 @@ export class BuildOptimizer {
     armor.forEach((a, i) => addTerm(objective, `a${i}`, FREE_SLOT_BONUS * sum(a.slots)));
     this.armorDecos.forEach((d, m) => addTerm(objective, `d${m}`, -FREE_SLOT_BONUS * d.slot));
 
-    const binaries = [...armor.map((_, i) => `a${i}`), ...(fixedCharm ? [] : charms.map((_, j) => `c${j}`))];
+    const binaries = [
+      ...armor.map((_, i) => `a${i}`),
+      ...(fixedCharm ? [] : charms.map((_, j) => `c${j}`)),
+      ...thresholdVars,
+    ];
     const generals = [...this.weaponDecos.map((_, k) => `w${k}`), ...this.armorDecos.map((_, m) => `d${m}`)];
 
     const wrap = (names: string[]) => {
@@ -360,7 +398,9 @@ export class BuildOptimizer {
       const src = sources.get(sid) ?? [];
       const raw = sum(src.map((s) => s.level));
       const maxLevel = this.maxLevel(sid);
-      const level = Math.min(raw, maxLevel);
+      // Bônus de conjunto/grupo: raw é o número de peças, e o nível vem dos limiares
+      const thresholds = this.thresholds(sid);
+      const level = thresholds ? Math.min(levelFromPieces(thresholds, raw), maxLevel) : Math.min(raw, maxLevel);
       const rank = targetRank.get(sid);
       const isTarget = rank !== undefined;
       if (!isTarget && level <= 0) continue;
@@ -372,7 +412,7 @@ export class BuildOptimizer {
         level,
         rawLevel: raw,
         maxLevel,
-        overflow: Math.max(0, raw - maxLevel),
+        overflow: thresholds ? 0 : Math.max(0, raw - maxLevel),
         minRequired: minLevel != null ? Math.min(minLevel, maxLevel) : null,
         isTarget,
         priority: isTarget ? rank + 1 : null,

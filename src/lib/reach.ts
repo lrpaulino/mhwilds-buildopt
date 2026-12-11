@@ -2,6 +2,7 @@
 // excluídas, até que nível cada habilidade pode chegar? Habilidades de arma só vêm da arma e das
 // gemas de arma; as de armadura, das armaduras, amuletos e gemas de armadura. Aqui só entram
 // limites certos: se o aviso aparece, nenhuma build atende o pedido.
+import { levelFromPieces, pieceThresholds } from './bonus.ts';
 import type { Armor, Charm, Decoration, GameData, Skill, SkillPair, TargetSkill, Weapon } from './types.ts';
 
 /** Onde uma habilidade pode aparecer nos dados. */
@@ -21,9 +22,9 @@ export interface ReachLimit {
   weapon: number;
   weaponDecos: number;
   charm: number;
-  /** Peças de armadura com as gemas que cabem nelas. */
+  /** Peças de armadura com as gemas que cabem nelas (nos bônus de conjunto e de grupo, o número de peças). */
   armor: number;
-  /** Soma, limitada ao nível máximo da habilidade. */
+  /** Soma, limitada ao nível máximo da habilidade (nos bônus, o nível que essas peças ativam). */
   max: number;
 }
 
@@ -145,8 +146,12 @@ export class SkillReach {
     }
 
     for (const [sid, l] of out) {
-      const maxLevel = this.skillById.get(sid)?.maxLevel ?? Infinity;
-      l.max = Math.min(maxLevel, l.weapon + l.weaponDecos + l.charm + l.armor);
+      const skill = this.skillById.get(sid);
+      const maxLevel = skill?.maxLevel ?? Infinity;
+      const points = l.weapon + l.weaponDecos + l.charm + l.armor;
+      // Bônus de conjunto/grupo: uma peça por tipo, e o nível só sobe com as peças exigidas
+      const thresholds = pieceThresholds(skill);
+      l.max = Math.min(maxLevel, thresholds ? levelFromPieces(thresholds, points) : points);
     }
     return out;
   }
@@ -159,8 +164,9 @@ export class SkillReach {
     const out = new Map<number, ReachWarning>();
     for (const s of this.skillById.values()) {
       if (!rules.weapon && this.hasWeaponSource(s.id)) continue;
-      if ((limits.get(s.id)?.max ?? 0) > 0) continue;
-      out.set(s.id, { kind: 'none', max: 0, message: this.noneReason(s, rules) });
+      const l = limits.get(s.id);
+      if ((l?.max ?? 0) > 0) continue;
+      out.set(s.id, { kind: 'none', max: 0, message: this.noneReason(s, rules, l) });
     }
     return out;
   }
@@ -178,14 +184,18 @@ export class SkillReach {
       const l = limits.get(t.id);
       const max = l?.max ?? 0;
       if (max === 0) {
-        out.set(t.id, { kind: 'none', max, message: this.noneReason(s, rules) });
+        out.set(t.id, { kind: 'none', max, message: this.noneReason(s, rules, l) });
       } else if (max < required) {
+        const thresholds = pieceThresholds(s);
         out.set(t.id, {
           kind: 'level',
           max,
-          message:
-            `Pede nível ${required}, mas dá para chegar no máximo a ${max} (${this.parts(t.id, l!)}). ` +
-            'Assim a otimização não tem solução.',
+          message: thresholds
+            ? `Pede nível ${required}, que exige ${thresholds[Math.min(required, thresholds.length) - 1]} peças, mas só ${piecesText(l!)} ` +
+              `${s.kind === 'set' ? 'do conjunto' : 'do grupo'} cabem na build, e elas ativam no máximo o nível ${max}. ` +
+              'Assim a otimização não tem solução.'
+            : `Pede nível ${required}, mas dá para chegar no máximo a ${max} (${this.parts(t.id, l!)}). ` +
+              'Assim a otimização não tem solução.',
         });
       } else if (rules.weapon && this.weaponOnly(t.id)) {
         const need = required - (l?.weapon ?? 0);
@@ -272,10 +282,26 @@ export class SkillReach {
     return out.join(', ');
   }
 
-  private noneReason(s: Skill, rules: ReachRules): string {
+  private noneReason(s: Skill, rules: ReachRules, limit?: ReachLimit): string {
     const src = this.src(s.id);
     const { weapon, charm } = rules;
     if (src.size === 0) return 'Nenhum equipamento ou gema dá esta habilidade.';
+
+    // Bônus com algumas peças livres, mas não as exigidas para o nível 1
+    const thresholds = pieceThresholds(s);
+    if (thresholds && limit && limit.armor > 0) {
+      const what = s.kind === 'set' ? 'Bônus de conjunto' : 'Bônus de grupo';
+      const blockers = listPt(
+        [
+          [...rules.lockedArmor].length > 0 && 'as peças travadas',
+          rules.excludedArmor.size > 0 && 'as peças excluídas',
+        ].filter((x): x is string => !!x),
+      );
+      return (
+        `${what}: o nível 1 pede ${thresholds[0]} peças, ` +
+        `${blockers ? `e ${blockers} só deixam` : 'e só há'} ${piecesText(limit)} livre${limit.armor > 1 ? 's' : ''}.`
+      );
+    }
 
     if (this.weaponOnly(s.id) && weapon) {
       if (!src.has('weaponDeco')) return `Só vem embutida em algumas armas, e ${weapon.name} não tem.`;
@@ -311,6 +337,11 @@ export class SkillReach {
     }
     return 'Nenhuma fonte disponível com a arma, o amuleto e as peças escolhidas.';
   }
+}
+
+/** Peças disponíveis de um bônus de conjunto ou de grupo: "1 peça", "3 peças". */
+function piecesText(l: ReachLimit): string {
+  return l.armor === 1 ? '1 peça' : `${l.armor} peças`;
 }
 
 /** [3, 1, 1] → "nv 3, 1 e 1" */

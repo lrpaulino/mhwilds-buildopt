@@ -160,9 +160,12 @@ export interface SkillSummary {
   id: number;
   name: string;
   iconKind: string;
+  /** Nível ativo. Nos bônus de conjunto e de grupo, vem do número de peças (ver Skill.levels[].pieces). */
   level: number;
+  /** Soma dos pontos de todas as fontes; nos bônus de conjunto e de grupo, o número de peças. */
   rawLevel: number;
   maxLevel: number;
+  /** Pontos além do máximo (sempre 0 nos bônus de conjunto e de grupo). */
   overflow: number;
   minRequired: number | null;
   isTarget: boolean;
