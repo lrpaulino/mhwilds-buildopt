@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CircleHelp from '@lucide/svelte/icons/circle-help';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import X from '@lucide/svelte/icons/x';
   import { Tabs, Tooltip } from 'bits-ui';
@@ -15,6 +16,7 @@
   import { ARMOR_KIND_LABEL } from './lib/labels.ts';
   import { loadGameData, updateGameData } from './lib/dataStore.ts';
   import { createSolver, type Solver } from './lib/solver.ts';
+  import type { TourView } from './lib/tour.ts';
   import type { Charm, GameData, OptimizeResult } from './lib/types.ts';
 
   const DATA_STATUS = {
@@ -23,6 +25,9 @@
     updated: ' (baixada agora do mhdb.io)',
     offline: ' (não foi possível verificar atualizações)',
   };
+
+  /** Marca no localStorage de que o tutorial já abriu uma vez. */
+  const TOUR_SEEN_KEY = 'mhw-tour-seen';
 
   /** Espera depois da última mudança antes de otimizar. */
   const DEBOUNCE_MS = 250;
@@ -72,6 +77,8 @@
       data = d;
       s = await createSolver(d);
       solver = s;
+      // Primeira visita, sem build vinda de link: abre o tutorial
+      if (!location.hash && !tourSeen()) void startTour();
     } catch (err) {
       console.error(err);
       loadError = 'Erro ao carregar os dados do jogo.';
@@ -134,6 +141,63 @@
     return () => clearTimeout(timer);
   });
 
+  function tourSeen() {
+    try {
+      return localStorage.getItem(TOUR_SEEN_KEY) != null;
+    } catch {
+      return true; // sem armazenamento, não insiste a cada visita
+    }
+  }
+
+  let touring = false;
+
+  /** Tutorial com build de exemplo; a build que estava na tela volta no fim. */
+  async function startTour() {
+    const d = data;
+    if (!d || touring) return;
+    touring = true;
+    try {
+      localStorage.setItem(TOUR_SEEN_KEY, '1');
+    } catch {
+      // sem armazenamento: o tutorial só não fica marcado como visto
+    }
+    const before = build.snapshot();
+    const hadBuild = before.weaponId != null || before.targets.length > 0 || build.hasPieceRules;
+    let runTour: typeof import('./lib/tour.ts').runTour;
+    try {
+      ({ runTour } = await import('./lib/tour.ts'));
+    } catch (err) {
+      console.error(err);
+      touring = false;
+      return;
+    }
+    build.load(
+      { weaponId: null, charmId: null, targets: [], lockedArmor: [], excludedArmor: [], excludedCharms: [] },
+      d,
+    );
+    runTour({
+      hadBuild,
+      show(view: TourView) {
+        tab = view === 'build' ? 'build' : 'config';
+        if (view === 'build') return;
+        weaponOpen = view === 'weapon';
+        charmOpen = view === 'charm';
+        skillsOpen = view === 'skills';
+      },
+      setWeaponKind: (kind) => (weaponKind = kind),
+      setWeapon: (id) => (build.weaponId = id),
+      setSkills: (ids) => (build.targets = ids.map((id) => ({ id, minLevel: null }))),
+      onEnd() {
+        touring = false;
+        tab = 'config';
+        if (hadBuild && data) build.load(before, data);
+        weaponOpen = true;
+        skillsOpen = true;
+        charmOpen = false;
+      },
+    });
+  }
+
   function toggleCharm(id: number) {
     if (build.charmId === id) build.charmId = null;
     else build.fixCharm(id);
@@ -158,6 +222,16 @@
       {#if pending}
         <span class="busy" role="status"><LoaderCircle size={15} class="spin" /> Recalculando…</span>
       {/if}
+      <button
+        type="button"
+        class="btn help"
+        data-tour="help"
+        aria-label="Abrir tutorial"
+        disabled={!data}
+        onclick={startTour}
+      >
+        <CircleHelp size={15} /><span class="help-label">Tutorial</span>
+      </button>
     </header>
 
     <Tabs.Root bind:value={tab} class="tabs-root">
@@ -177,7 +251,7 @@
         {:else if !data}
           <p class="loading"><LoaderCircle size={18} class="spin" /> Carregando dados do jogo…</p>
         {:else}
-          <Panel step={1} title="Arma" collapsible bind:open={weaponOpen}>
+          <Panel step={1} title="Arma" tour="weapon" collapsible bind:open={weaponOpen}>
             {#snippet summary()}
               {weapon ? `${weapon.name} · R${weapon.rarity}` : 'Nenhuma arma escolhida'}
             {/snippet}
@@ -187,6 +261,7 @@
           <Panel
             step={2}
             title="Amuleto"
+            tour="charm"
             tag="opcional"
             hint="Fixe um amuleto ou deixe o otimizador escolher."
             collapsible
@@ -389,6 +464,19 @@
     margin-left: auto;
     color: var(--text-2);
     font-size: var(--fs-sm);
+  }
+
+  .help {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin-left: auto;
+    padding: 0.25rem var(--sp-2);
+    font-size: var(--fs-sm);
+  }
+
+  .busy + .help {
+    margin-left: 0;
   }
 
   .app :global(.spin) {
@@ -644,6 +732,10 @@
 
     h1 {
       font-size: 1.1rem;
+    }
+
+    .help-label {
+      display: none;
     }
   }
 </style>

@@ -11,6 +11,24 @@ test.describe('desktop', { tag: '@desktop' }, () => {
     await expect(page.locator('.pane.config ol.list > li')).toHaveCount(3);
   });
 
+  test('tutorial monta o exemplo e devolve a build anterior no fim', async ({ page }) => {
+    await openBuild(page);
+    await page.getByRole('button', { name: 'Abrir tutorial' }).click();
+    const popover = page.locator('.driver-popover');
+    await expect(popover).toContainText('Bem-vindo');
+    const next = popover.getByRole('button', { name: /Próximo|Concluir/ });
+    for (const title of ['Tipo de arma', 'Busca da arma', 'Lista de prioridade', 'Sua build', 'Pronto!']) {
+      while (!(await popover.locator('.driver-popover-title').textContent())?.includes(title)) {
+        await next.click();
+        await expect(next).toBeEnabled({ timeout: 20_000 });
+      }
+      if (title === 'Lista de prioridade') await expect(page).toHaveURL(/#w=265&s=72,3,50$/);
+    }
+    await next.click();
+    await expect(popover).toBeHidden();
+    await expect(page).toHaveURL(/#w=646&s=72,57:3,22$/);
+  });
+
   test('busca e adiciona uma habilidade com Enter, e a URL acompanha', async ({ page }) => {
     await openBuild(page);
     const search = page.getByRole('combobox', { name: 'Buscar e adicionar habilidade' });

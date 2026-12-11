@@ -9,6 +9,8 @@ export async function openPage(page: Page, hash = '') {
   await page.route('https://wilds.mhdb.io/**', (route) =>
     route.fulfill({ json: { version: '2000-01-01T00:00:00+00:00' } }),
   );
+  // O tutorial abre sozinho na primeira visita: marca como visto para não cobrir a página
+  await page.addInitScript(() => localStorage.setItem('mhw-tour-seen', '1'));
   await page.goto(`/${hash}`);
 }
 

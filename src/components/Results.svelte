@@ -222,7 +222,7 @@
 {/snippet}
 
 <div class="results">
-  <header class="head">
+  <header class="head" data-tour="result-head">
     <div class="summary">
       <span class="stat" title="Habilidades desejadas ativadas">
         <strong>{acquired}/{targets.length}</strong> ativadas
@@ -247,7 +247,7 @@
     </div>
   </header>
 
-  <section>
+  <section data-tour="result-equip">
     <h3><img src={statIconUrl('defense')} alt="" /> Equipamentos</h3>
     <ul class="equip">
       <li class="piece">
@@ -321,7 +321,7 @@
     </ul>
   </section>
 
-  <section>
+  <section data-tour="result-skills">
     <h3><img src={statIconUrl('skills')} alt="" /> Habilidades desejadas</h3>
     <ol class="skills">
       {#each targets as info (info.id)}
