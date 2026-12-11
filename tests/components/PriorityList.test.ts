@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import PriorityList from '../../src/components/PriorityList.svelte';
+import type { ReachWarning } from '../../src/lib/reach.ts';
 import type { BaseLevels, Skill, TargetSkill } from '../../src/lib/types.ts';
 import { renderWithProviders } from './render.ts';
 
@@ -10,14 +11,16 @@ const skill = (id: number, name: string, maxLevel = 5): Skill => ({
   name,
   description: `Descrição de ${name}`,
   iconKind: 'attack',
+  kind: 'armor',
   maxLevel,
+  levels: Array.from({ length: maxLevel }, (_, i) => ({ level: i + 1, description: `Efeito ${i + 1}` })),
 });
 const skillsById = new Map([
   [1, skill(1, 'Reforço de Ataque')],
   [2, skill(2, 'Olho Crítico')],
 ]);
 
-function setup(extra: { base?: Map<number, BaseLevels> } = {}) {
+function setup(extra: { base?: Map<number, BaseLevels>; warnings?: Map<number, ReachWarning> } = {}) {
   const items: TargetSkill[] = [
     { id: 1, minLevel: null },
     { id: 2, minLevel: null },
@@ -82,5 +85,19 @@ describe('PriorityList', () => {
     setup({ base: new Map([[2, { weapon: 2, charm: 1 }]]) });
     expect(rows()[1]).toContain('+3');
     expect(rows()[0]).not.toContain('+');
+  });
+
+  it('marca habilidades inalcançáveis e níveis exigidos fora de alcance', () => {
+    setup({
+      warnings: new Map<number, ReachWarning>([
+        [1, { kind: 'none', max: 0, message: 'Só vem da arma ou de gemas de arma.' }],
+        [2, { kind: 'level', max: 2, message: 'Pede nível 4.' }],
+      ]),
+    });
+    expect(screen.getByRole('img', { name: 'Habilidade inalcançável' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Nível exigido inalcançável' })).toBeInTheDocument();
+    const [first, second] = screen.getAllByRole('listitem');
+    expect(first).toHaveClass('warn-none');
+    expect(second).toHaveClass('warn-level');
   });
 });

@@ -281,7 +281,7 @@ O conteúdo de `dist/` pode ser servido por qualquer hospedagem estática (Cloud
 
 ```text
 scripts/fetch-data.ts            gera public/data/gamedata.json com src/lib/gamedata.ts
-public/data/gamedata.json        catálogos usados pelo app (~490 KB)
+public/data/gamedata.json        catálogos usados pelo app (~520 KB)
 public/assets/icons/             ícones (armas, habilidades, equipamentos, elementos, status, encaixes, atributos, app)
 src/lib/optimizer.ts             BuildOptimizer: modelo MILP, solução e pós-processamento
 src/lib/solver.worker.ts         Web Worker que carrega o HiGHS e expõe o otimizador via Comlink

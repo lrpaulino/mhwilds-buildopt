@@ -1,6 +1,6 @@
 // Baixa os catálogos do mhdb.io e os reduz aos campos que o app usa.
 // Usado pelo script `npm run data` (Node) e pela atualização automática no navegador.
-import type { GameData, SkillPair, Weapon } from './types.ts';
+import type { GameData, Skill, SkillKind, SkillPair, Weapon } from './types.ts';
 
 export const MHDB_URL = 'https://wilds.mhdb.io';
 export const LOCALE = 'pt-BR';
@@ -9,7 +9,7 @@ export const LOCALE = 'pt-BR';
  * Versão do formato de `GameData`. Suba quando a transformação mudar: dados salvos
  * com um formato antigo são descartados e baixados de novo.
  */
-export const DATA_SCHEMA = 2;
+export const DATA_SCHEMA = 3;
 
 /** Pontos de fio que cada nível de Artesanato acrescenta. */
 export const HANDICRAFT_STEP = 10;
@@ -25,9 +25,10 @@ interface RawSkillRef {
 interface RawSkill {
   id: number;
   name: string;
-  description?: string;
+  kind?: string;
+  description?: string | null;
   icon?: { kind?: string };
-  ranks?: { level: number }[];
+  ranks?: { level: number; name?: string | null; description?: string | null; setPiecesRequired?: number | null }[];
 }
 interface RawWeapon {
   id: number;
@@ -135,6 +136,27 @@ const skillPairs = (list: RawSkillRef[] | undefined): SkillPair[] =>
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'pt-BR');
 
+const SKILL_KINDS: SkillKind[] = ['weapon', 'armor', 'set', 'group'];
+
+export function transformSkill(s: RawSkill): Skill {
+  const ranks = [...(s.ranks ?? [])].sort((a, b) => a.level - b.level);
+  return {
+    id: s.id,
+    name: s.name,
+    description: s.description ?? '',
+    iconKind: s.icon?.kind ?? 'utility',
+    kind: SKILL_KINDS.includes(s.kind as SkillKind) ? (s.kind as SkillKind) : 'armor',
+    maxLevel: ranks.length ? Math.max(...ranks.map((r) => r.level)) : 1,
+    // O que cada nível dá (bônus de conjunto e de grupo também têm nome e número de peças)
+    levels: ranks.map((r) => {
+      const out: Skill['levels'][number] = { level: r.level, description: r.description ?? '' };
+      if (r.name) out.name = r.name;
+      if (r.setPiecesRequired) out.pieces = r.setPiecesRequired;
+      return out;
+    }),
+  };
+}
+
 function transformWeapon(w: RawWeapon): Weapon {
   const out: Weapon = {
     id: w.id,
@@ -181,15 +203,7 @@ export function transformCatalogs(raw: RawCatalogs, version: string, fetchedAt =
     version,
     source: `${MHDB_URL}/${LOCALE}`,
     fetchedAt,
-    skills: raw.skills
-      .map((s) => ({
-        id: s.id,
-        name: s.name,
-        description: s.description ?? '',
-        iconKind: s.icon?.kind ?? 'utility',
-        maxLevel: s.ranks?.length ? Math.max(...s.ranks.map((r) => r.level)) : 1,
-      }))
-      .sort(byName),
+    skills: raw.skills.map(transformSkill).sort(byName),
     weapons: raw.weapons.map(transformWeapon).sort((a, b) => a.kind.localeCompare(b.kind) || byName(a, b)),
     // Apenas armaduras de alto rank
     armor: raw.armor

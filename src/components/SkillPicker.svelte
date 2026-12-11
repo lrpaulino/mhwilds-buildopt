@@ -3,10 +3,13 @@
   e perfis prontos (sugerido para a arma, do tipo de arma e gerais).
 -->
 <script lang="ts">
+  import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
   import { ToggleGroup } from 'bits-ui';
   import { equipmentIconUrl, iconUrl, weaponIconUrl } from '../lib/assets.ts';
   import { profileGroups, type Profile } from '../lib/profiles.ts';
+  import type { ReachWarning } from '../lib/reach.ts';
   import type { BaseLevels, Skill, Weapon } from '../lib/types.ts';
+  import SkillDetail from './SkillDetail.svelte';
   import SearchSelect from './ui/SearchSelect.svelte';
   import Tip from './ui/Tip.svelte';
 
@@ -21,9 +24,11 @@
     /** Tipo de arma marcado no passo 1 (define os perfis). */
     weaponKind: string;
     weapon: Weapon | null;
+    /** Habilidades que não saem com a arma, o amuleto e as peças atuais. */
+    unreachable?: Map<number, ReachWarning>;
   }
 
-  let { skills, selected, onadd, base, weaponKind, weapon }: Props = $props();
+  let { skills, selected, onadd, base, weaponKind, weapon, unreachable }: Props = $props();
 
   const CATEGORIES = [
     { kind: 'attack', label: 'Ataque' },
@@ -101,18 +106,22 @@
     >
       {#snippet detail(s)}
         {@const b = base.get(s.id)}
-        <strong class="tip-title">{s.name}</strong>
-        <span class="tip-meta">
-          Nível máximo {s.maxLevel}
-          {#if b}· arma e amuleto já dão +{b.weapon + b.charm}{/if}
-          {#if selected.has(s.id)}· já está na lista{/if}
-        </span>
-        <span class="tip-desc">{s.description}</span>
+        <SkillDetail
+          skill={s}
+          meta={[b && `arma e amuleto já dão +${b.weapon + b.charm}`, selected.has(s.id) && 'já está na lista']
+            .filter(Boolean)
+            .join(' · ')}
+          warning={unreachable?.get(s.id)}
+        />
       {/snippet}
       {#snippet option(s)}
+        {@const out = unreachable?.has(s.id)}
         <img class="skill-icon" src={iconUrl(s.iconKind)} alt="" />
         <span class="opt-text">
-          <span class="opt-name">{s.name} <small>máx. {s.maxLevel}</small></span>
+          <span class={['opt-name', out && 'out']}>
+            {#if out}<TriangleAlert size={13} aria-label="Inalcançável com a arma atual" />{/if}
+            <span class="opt-label">{s.name}</span> <small>máx. {s.maxLevel}</small>
+          </span>
           <span class="opt-desc">{s.description}</span>
         </span>
       {/snippet}
@@ -255,6 +264,20 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+
+  .opt-name.out {
+    color: var(--text-3);
+  }
+
+  .opt-name.out .opt-label {
+    text-decoration: line-through;
+    text-decoration-color: var(--danger);
+  }
+
+  .opt-name.out :global(svg) {
+    color: var(--danger);
+    vertical-align: -2px;
   }
 
   .opt-name small {

@@ -14,6 +14,7 @@
   import { baseLevels } from './lib/baseLevels.ts';
   import { BuildConfig, parseBuild } from './lib/build.svelte.ts';
   import { ARMOR_KIND_LABEL } from './lib/labels.ts';
+  import { SkillReach, type ReachRules } from './lib/reach.ts';
   import { loadGameData, updateGameData } from './lib/dataStore.ts';
   import { createSolver, type Solver } from './lib/solver.ts';
   import type { TourView } from './lib/tour.ts';
@@ -58,6 +59,19 @@
 
   /** Pontos que a arma e o amuleto fixo já garantem, por habilidade. */
   const base = $derived(baseLevels(weapon?.skills ?? [], charm?.skills ?? []));
+
+  // Alcance das habilidades com a arma, o amuleto fixo e as peças travadas/excluídas, antes de otimizar
+  const reach = $derived(data ? new SkillReach(data) : null);
+  const reachRules: ReachRules = $derived({
+    weapon,
+    charm,
+    lockedArmor: lockedIds,
+    excludedArmor: build.excludedArmor,
+    excludedCharms: build.excludedCharms,
+  });
+  const reachLimits = $derived(reach?.limits(reachRules));
+  const unreachable = $derived(reach ? reach.unreachable(reachRules, reachLimits) : undefined);
+  const targetWarnings = $derived(reach ? reach.check(reachRules, build.targets, reachLimits) : undefined);
   // Passos da configuração em accordion: arma e habilidades abertas, amuleto recolhido
   let weaponOpen = $state(true);
   let charmOpen = $state(false);
@@ -319,8 +333,15 @@
               {base}
               {weaponKind}
               {weapon}
+              {unreachable}
             />
-            <PriorityList bind:items={build.targets} {skillsById} {base} weaponKind={weapon?.kind ?? null} />
+            <PriorityList
+              bind:items={build.targets}
+              {skillsById}
+              {base}
+              weaponKind={weapon?.kind ?? null}
+              warnings={targetWarnings}
+            />
           </Panel>
 
           {#if build.hasPieceRules}

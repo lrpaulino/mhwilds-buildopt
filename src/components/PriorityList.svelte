@@ -7,13 +7,16 @@
   import ListX from '@lucide/svelte/icons/list-x';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-exclamation-point';
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { dragHandle, dragHandleZone, type DndEvent, type TransformDraggedElementFunction } from 'svelte-dnd-action';
   import { motionMs, rowTransition } from '../lib/animate.ts';
   import { equipmentIconUrl, iconUrl, weaponIconUrl } from '../lib/assets.ts';
+  import type { ReachWarning } from '../lib/reach.ts';
   import type { BaseLevels, Skill, TargetSkill } from '../lib/types.ts';
+  import SkillDetail from './SkillDetail.svelte';
   import Tip from './ui/Tip.svelte';
 
   interface Props {
@@ -23,9 +26,11 @@
     base?: Map<number, BaseLevels>;
     /** Tipo da arma escolhida, para o ícone. */
     weaponKind?: string | null;
+    /** Habilidades que não saem (ou não chegam ao nível exigido) com a arma, o amuleto e as peças atuais. */
+    warnings?: Map<number, ReachWarning>;
   }
 
-  let { items = $bindable(), skillsById, base, weaponKind }: Props = $props();
+  let { items = $bindable(), skillsById, base, weaponKind, warnings }: Props = $props();
 
   /** Ordem provisória enquanto arrasta; só vira `items` ao soltar (evita otimizar a cada passo). */
   let dragging = $state.raw<TargetSkill[] | null>(null);
@@ -93,17 +98,30 @@
     {@const s = skillsById.get(t.id)}
     {@const max = s?.maxLevel ?? 1}
     {@const b = base?.get(t.id)}
-    <li class="row" animate:flip={{ duration: motionMs() }} in:row out:row>
+    {@const warn = warnings?.get(t.id)}
+    <li class={['row', warn && `warn-${warn.kind}`]} animate:flip={{ duration: motionMs() }} in:row out:row>
       <span class="handle" use:dragHandle aria-label="Arrastar para reordenar {s?.name ?? ''}">
         <GripVertical size={16} />
       </span>
       <span class="rank">{i + 1}</span>
       {#if s}<img class="icon" src={iconUrl(s.iconKind)} alt="" />{/if}
+      {#if warn}
+        <Tip text={warn.message}>
+          {#snippet trigger(props)}
+            <span
+              class="warn"
+              role="img"
+              aria-label={warn.kind === 'none' ? 'Habilidade inalcançável' : 'Nível exigido inalcançável'}
+              {...props}
+            >
+              <TriangleAlert size={15} />
+            </span>
+          {/snippet}
+        </Tip>
+      {/if}
       <Tip>
         {#snippet content()}
-          <strong class="tip-title">{s?.name}</strong>
-          <span class="tip-meta">Nível máximo {max}</span>
-          <span class="tip-desc">{s?.description}</span>
+          {#if s}<SkillDetail skill={s} required={t.minLevel} warning={warn} />{/if}
         {/snippet}
         <span class="name">{s?.name ?? `Habilidade ${t.id}`}</span>
       </Tip>
@@ -132,7 +150,7 @@
           <Minus size={13} />
         </button>
         <span class="value" title={t.minLevel ? `Exige nível ${t.minLevel} ou mais` : 'Sem nível mínimo'}>
-          {t.minLevel ?? '–'}<small>/{max}</small>
+          <span class="min">{t.minLevel ?? '–'}</span><small>/{max}</small>
         </span>
         <button
           type="button"
@@ -282,21 +300,27 @@
     cursor: var(--cursor-help);
   }
 
-  .tip-title {
-    display: block;
-    color: var(--gold);
+  .warn {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin-right: -2px;
+    color: var(--danger);
+    cursor: var(--cursor-help);
   }
 
-  .tip-meta {
-    display: block;
+  .warn-none {
+    border-color: rgba(212, 106, 92, 0.4);
+  }
+
+  .warn-none .name {
     color: var(--text-3);
-    font-size: var(--fs-xs);
+    text-decoration: line-through;
+    text-decoration-color: var(--danger);
   }
 
-  .tip-desc {
-    display: block;
-    margin-top: var(--sp-1);
-    color: var(--text-2);
+  .warn-level .min {
+    color: var(--danger);
+    text-decoration: line-through;
   }
 
   .stepper {

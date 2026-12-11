@@ -24,6 +24,7 @@
     SkillSummary,
     SlotEntry,
   } from '../lib/types.ts';
+  import SkillDetail from './SkillDetail.svelte';
   import Tip from './ui/Tip.svelte';
 
   interface Props {
@@ -170,25 +171,37 @@
     <img class="skill-icon" src={iconUrl(info.iconKind)} alt="" />
     <Tip>
       {#snippet content()}
-        <strong class="tip-title">{info.name}</strong>
-        <span class="tip-meta">
-          Nível {info.level} de {info.maxLevel}
-          {#if info.priority}· prioridade #{info.priority}{/if}
-          {#if info.minRequired}· mínimo exigido {info.minRequired}{/if}
-        </span>
-        {#if skillsById.get(info.id)?.description}
-          <span class="tip-desc">{skillsById.get(info.id)?.description}</span>
-        {/if}
-        {#if info.sources.length > 0}
-          <span class="tip-section">Origem dos pontos</span>
-          {#each info.sources as src, i (i)}
-            <span class="tip-line with-icon">
-              <img src={sourceIcon(src)} alt="" />{sourceLabel[src.type]}: {src.source} <strong>+{src.level}</strong>
-            </span>
-          {/each}
-        {/if}
-        {#if info.overflow > 0}
-          <span class="tip-meta warn">{info.overflow} ponto(s) além do máximo.</span>
+        {@const skill = skillsById.get(info.id)}
+        {#snippet details()}
+          {#if info.sources.length > 0}
+            <span class="tip-section">Origem dos pontos</span>
+            {#each info.sources as src, i (i)}
+              <span class="tip-line with-icon">
+                <img src={sourceIcon(src)} alt="" />{sourceLabel[src.type]}: {src.source} <strong>+{src.level}</strong>
+              </span>
+            {/each}
+          {/if}
+          {#if info.overflow > 0}
+            <span class="tip-meta warn">{info.overflow} ponto(s) além do máximo.</span>
+          {/if}
+        {/snippet}
+        {#if skill}
+          <SkillDetail
+            {skill}
+            level={info.level}
+            required={info.minRequired}
+            meta={[
+              info.priority && `prioridade #${info.priority}`,
+              info.minRequired && `mínimo exigido ${info.minRequired}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            children={details}
+          />
+        {:else}
+          <strong class="tip-title">{info.name}</strong>
+          <span class="tip-meta">Nível {info.level} de {info.maxLevel}</span>
+          {@render details()}
         {/if}
       {/snippet}
       <span class="skill-name">

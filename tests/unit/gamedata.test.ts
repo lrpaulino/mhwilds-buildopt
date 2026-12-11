@@ -14,7 +14,21 @@ const bundled: GameData = JSON.parse(readFileSync('public/data/gamedata.json', '
 
 const raw: RawCatalogs = {
   skills: [
-    { id: 1, name: 'Foco', description: 'Carga', icon: { kind: 'offense' }, ranks: [{ level: 1 }, { level: 3 }] },
+    {
+      id: 1,
+      name: 'Foco',
+      kind: 'weapon',
+      description: 'Carga',
+      icon: { kind: 'offense' },
+      ranks: [{ level: 3, description: 'Carga +30%' }, { level: 1 }],
+    },
+    {
+      id: 2,
+      name: 'Vontade',
+      kind: 'set',
+      description: null,
+      ranks: [{ level: 1, name: 'Fôlego Extra I', description: 'Mais vigor', setPiecesRequired: 2 }],
+    },
   ],
   armor: [
     { id: 10, name: 'Elmo', kind: 'head', rank: 'high', slots: [1], skills: [{ skill: { id: 1 }, level: 1 }] },
@@ -86,6 +100,21 @@ describe('transformCatalogs', () => {
     expect(data.charms).toEqual([{ id: 7, name: 'Amuleto II', skills: [] }]);
     expect(data.decorations.map((d) => d.id)).toEqual([3]);
     expect(data.skills[0].maxLevel).toBe(3);
+  });
+
+  it('guarda o tipo da habilidade e o efeito de cada nível', () => {
+    expect(data.skills[0]).toMatchObject({
+      kind: 'weapon',
+      levels: [
+        { level: 1, description: '' },
+        { level: 3, description: 'Carga +30%' },
+      ],
+    });
+    expect(data.skills[1]).toMatchObject({
+      kind: 'set',
+      description: '',
+      levels: [{ level: 1, name: 'Fôlego Extra I', description: 'Mais vigor', pieces: 2 }],
+    });
   });
 
   it('o arquivo do build segue o formato atual', () => {

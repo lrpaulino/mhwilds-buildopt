@@ -1,12 +1,27 @@
 /** Par [id da habilidade, nível]. */
 export type SkillPair = [number, number];
 
+/** Habilidade de arma, de armadura, bônus de conjunto ou de grupo. */
+export type SkillKind = 'weapon' | 'armor' | 'set' | 'group';
+
+export interface SkillLevel {
+  level: number;
+  /** Efeito deste nível. */
+  description: string;
+  /** Nome do efeito (bônus de conjunto e de grupo). */
+  name?: string;
+  /** Peças exigidas (bônus de conjunto e de grupo). */
+  pieces?: number;
+}
+
 export interface Skill {
   id: number;
   name: string;
   description: string;
   iconKind: string;
+  kind: SkillKind;
   maxLevel: number;
+  levels: SkillLevel[];
 }
 
 export interface WeaponSpecial {
