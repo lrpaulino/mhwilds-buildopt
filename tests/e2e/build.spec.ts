@@ -40,6 +40,46 @@ test.describe('desktop', { tag: '@desktop' }, () => {
     await expect(page).toHaveURL(/s=72,57:3,22,3\b/);
   });
 
+  test('arrastar com o mouse reordena, numera a linha segurada e nenhuma linha some', async ({ page }) => {
+    await openBuild(page, '#w=646&s=72,57:3,22,3,1,2,4,5');
+    const rows = page.locator('.pane.config ol.list > li');
+    await expect(rows).toHaveCount(8);
+    await rows.last().scrollIntoViewIfNeeded();
+    const hiddenRows = () =>
+      rows.evaluateAll(
+        (lis) =>
+          lis.filter((li) => {
+            const s = getComputedStyle(li);
+            return s.opacity !== '1' || s.visibility !== 'visible' || li.getBoundingClientRect().height < 30;
+          }).length,
+      );
+
+    // [de, para]; null solta fora da lista (a linha sai da zona e volta)
+    for (const [from, to] of [
+      [0, 5],
+      [6, 1],
+      [3, null],
+      [7, 2],
+    ] as const) {
+      const a = (await rows.nth(from).locator('.handle').boundingBox())!;
+      const x = a.x + a.width / 2;
+      await page.mouse.move(x, a.y + a.height / 2);
+      await page.mouse.down();
+      if (to === null) {
+        await page.mouse.move(x + 700, a.y + a.height / 2, { steps: 20 });
+      } else {
+        const b = (await rows.nth(to).boundingBox())!;
+        await page.mouse.move(x, b.y + b.height / 2 + (to > from ? 8 : -8), { steps: 20 });
+        // A linha segurada mostra a posição onde vai cair
+        await expect(page.locator('#dnd-action-dragged-el .rank')).toHaveText(String(to + 1));
+      }
+      await page.mouse.up();
+      await expect(rows).toHaveCount(8);
+      await expect.poll(hiddenRows).toBe(0);
+    }
+    await expect(page).toHaveURL(/#w=646&s=(?!72,57:3,22,3,1,2,4,5$)/);
+  });
+
   test('travar uma peça cria a regra e muda a URL', async ({ page }) => {
     await openBuild(page);
     await page

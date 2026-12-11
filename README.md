@@ -310,8 +310,7 @@ tests/e2e/                       testes de ponta a ponta e de acessibilidade (Pl
 | [highs](https://www.npmjs.com/package/highs) | Solver MILP em WebAssembly |
 | [Comlink](https://github.com/GoogleChromeLabs/comlink) | Chamadas ao Web Worker como funções assíncronas |
 | [Bits UI](https://bits-ui.com) | Componentes acessíveis: Accordion, Combobox, Select, Slider, Tooltip, Popover, Tabs, Collapsible e ToggleGroup |
-| [svelte-dnd-action](https://github.com/isaacHagoel/svelte-dnd-action) | Arrastar e soltar com suporte a toque e teclado |
-| [AutoAnimate](https://auto-animate.formkit.com) | Animação de adição, remoção e reordenação na lista de prioridades |
+| [svelte-dnd-action](https://github.com/isaacHagoel/svelte-dnd-action) | Arrastar e soltar com suporte a toque e teclado; as animações da lista são as do Svelte (`animate:flip` e transições) |
 | [Lucide](https://lucide.dev) (`@lucide/svelte`) | Ícones dos controles |
 | [idb-keyval](https://github.com/jakearchibald/idb-keyval) | Cópia dos dados atualizados no IndexedDB |
 | [Fuse.js](https://www.fusejs.io) | Busca aproximada quando a busca exata não encontra nada |

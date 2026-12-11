@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/svelte';
+import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import PriorityList from '../../src/components/PriorityList.svelte';
@@ -54,11 +54,28 @@ describe('PriorityList', () => {
   it('remove uma habilidade e limpa a lista', async () => {
     const user = setup();
     await user.click(screen.getByRole('button', { name: 'Remover Reforço de Ataque' }));
-    expect(rows()).toHaveLength(1);
+    // A linha sai animada antes de deixar o DOM
+    await waitFor(() => expect(rows()).toHaveLength(1));
     expect(rows()[0]).toContain('1 Olho Crítico');
     await user.click(screen.getByRole('button', { name: /Limpar lista/ }));
-    expect(rows()).toHaveLength(0);
+    await waitFor(() => expect(rows()).toHaveLength(0));
     expect(screen.getByText(/Nenhuma habilidade na lista/)).toBeInTheDocument();
+  });
+
+  it('reordena pelo teclado e mantém todas as linhas visíveis', async () => {
+    setup();
+    const handle = screen.getByRole('button', { name: /Arrastar para reordenar Reforço de Ataque/ });
+    handle.focus();
+    await fireEvent.keyDown(handle, { key: ' ', code: 'Space' });
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown', code: 'ArrowDown' });
+    await fireEvent.keyDown(document.activeElement!, { key: ' ', code: 'Space' });
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toContain('1 Olho Crítico');
+    expect(rows()[1]).toContain('2 Reforço de Ataque');
+    for (const li of screen.getAllByRole('listitem')) {
+      expect(li).toBeVisible();
+      expect(li.style.opacity).not.toBe('0');
+    }
   });
 
   it('mostra o que a arma e o amuleto já garantem', () => {

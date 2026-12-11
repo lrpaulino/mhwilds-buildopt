@@ -8,8 +8,10 @@
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
-  import { dragHandle, dragHandleZone, type DndEvent } from 'svelte-dnd-action';
-  import { ANIMATION_MS, animateList } from '../lib/animate.ts';
+  import { tick } from 'svelte';
+  import { flip } from 'svelte/animate';
+  import { dragHandle, dragHandleZone, type DndEvent, type TransformDraggedElementFunction } from 'svelte-dnd-action';
+  import { motionMs, rowTransition } from '../lib/animate.ts';
   import { equipmentIconUrl, iconUrl, weaponIconUrl } from '../lib/assets.ts';
   import type { BaseLevels, Skill, TargetSkill } from '../lib/types.ts';
   import Tip from './ui/Tip.svelte';
@@ -29,14 +31,31 @@
   let dragging = $state.raw<TargetSkill[] | null>(null);
   const shown = $derived(dragging ?? items);
 
+  /**
+   * Ao começar e ao terminar um arraste, a biblioteca troca a linha por um placeholder de outra chave
+   * (e vice-versa). Isso não é uma entrada nem uma saída de verdade, então não anima.
+   */
+  let inDrag = false;
+  const row = (node: Element) => rowTransition(node, { skip: inDrag });
+
   function onconsider(e: CustomEvent<DndEvent<TargetSkill>>) {
+    inDrag = true;
     dragging = e.detail.items;
   }
 
-  function onfinalize(e: CustomEvent<DndEvent<TargetSkill>>) {
+  async function onfinalize(e: CustomEvent<DndEvent<TargetSkill>>) {
+    inDrag = true;
     items = e.detail.items.map(({ id, minLevel }) => ({ id, minLevel }));
     dragging = null;
+    await tick();
+    inDrag = false;
   }
+
+  /** A cópia que segue o ponteiro não é renderizada pelo Svelte: o número dela é a posição onde vai cair. */
+  const showDropRank: TransformDraggedElementFunction = (el, _data, index) => {
+    const rank = el?.querySelector('.rank');
+    if (rank && index !== undefined) rank.textContent = String(index + 1);
+  };
 
   function step(t: TargetSkill, delta: number, max: number) {
     const next = (t.minLevel ?? 0) + delta;
@@ -61,16 +80,20 @@
   class="list"
   aria-label="Habilidades em ordem de prioridade"
   data-tour="priority-list"
-  use:dragHandleZone={{ items: shown, flipDurationMs: ANIMATION_MS, dropTargetStyle: {} }}
+  use:dragHandleZone={{
+    items: shown,
+    flipDurationMs: motionMs(),
+    dropTargetStyle: {},
+    transformDraggedElement: showDropRank,
+  }}
   {onconsider}
   {onfinalize}
-  {@attach animateList}
 >
   {#each shown as t, i (t.id)}
     {@const s = skillsById.get(t.id)}
     {@const max = s?.maxLevel ?? 1}
     {@const b = base?.get(t.id)}
-    <li class="row">
+    <li class="row" animate:flip={{ duration: motionMs() }} in:row out:row>
       <span class="handle" use:dragHandle aria-label="Arrastar para reordenar {s?.name ?? ''}">
         <GripVertical size={16} />
       </span>

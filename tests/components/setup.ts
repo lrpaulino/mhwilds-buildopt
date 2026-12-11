@@ -25,7 +25,8 @@ Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => {};
 
-// auto-animate usa a Web Animations API, que o jsdom não implementa: a animação termina na hora
+// As animações do Svelte usam a Web Animations API, que o jsdom não implementa: a animação termina na hora
+Element.prototype.getAnimations ??= () => [];
 Element.prototype.animate ??= function () {
   const anim = {
     playState: 'finished',
@@ -38,6 +39,14 @@ Element.prototype.animate ??= function () {
       if (type === 'finish') queueMicrotask(cb);
     },
     removeEventListener() {},
+    // O Svelte espera o fim pelo onfinish (e o troca por noop ao cancelar)
+    set onfinish(cb: (() => void) | null) {
+      queueMicrotask(() => {
+        if (this.cb === cb) cb?.();
+      });
+      this.cb = cb;
+    },
+    cb: null as (() => void) | null,
   };
   return anim as unknown as Animation;
 };
