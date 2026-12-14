@@ -96,6 +96,35 @@ export interface Decoration {
   skills: SkillPair[];
 }
 
+/** Multiplicadores de dano de uma parte (0..1, 0,45 = 45). */
+export interface Hitzones {
+  slash: number;
+  blunt: number;
+  pierce: number;
+  fire: number;
+  water: number;
+  thunder: number;
+  ice: number;
+  dragon: number;
+}
+
+export interface MonsterPart {
+  /** Identificador da parte no mhdb.io (head, tail, ...). */
+  key: string;
+  name: string;
+  hitzones: Hitzones;
+}
+
+export interface Monster {
+  /** game_id do mhdb.io. */
+  id: number;
+  name: string;
+  species: string;
+  /** Fraquezas elementais, com nível de 1 a 3 (estrelas). */
+  weaknesses: { element: string; level: number }[];
+  parts: MonsterPart[];
+}
+
 export interface GameData {
   /** Formato do arquivo (ver DATA_SCHEMA em gamedata.ts). */
   schema: number;
@@ -108,6 +137,8 @@ export interface GameData {
   armor: Armor[];
   charms: Charm[];
   decorations: Decoration[];
+  /** Monstros grandes, com os hitzones de cada parte. */
+  monsters: Monster[];
 }
 
 /** Pontos que a arma e o amuleto fixo já dão a uma habilidade. */
@@ -133,6 +164,12 @@ export interface OptimizeRequest {
   lockedArmor?: number[];
   /** Amuletos que não podem ser escolhidos (ignorado com amuleto fixo). */
   excludedCharms?: number[];
+  /**
+   * Modo dano: valor de cada nível de uma habilidade no objetivo (índice 0 = nível 1). Com pesos,
+   * as habilidades alvo deixam de pontuar por prioridade e passam a valer só como níveis mínimos.
+   * Cria as variáveis g{id}_{nível} usadas pelo modelo de dano.
+   */
+  levelWeights?: Record<number, number[]>;
 }
 
 export interface SlotEntry {

@@ -1,9 +1,16 @@
 // Estado único da configuração da build, com (de)serialização para o hash da URL.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { sanitizeBuild, serializeBuild, type BuildSnapshot } from './buildHash.ts';
+import { sanitizeBuild, serializeBuild, type BuildMode, type BuildSnapshot } from './buildHash.ts';
+import { defaultDamageSettings, type DamageSettings } from './damageMode.ts';
 import type { GameData, OptimizeRequest, TargetSkill } from './types.ts';
 
-export { parseBuild, serializeBuild, type BuildSnapshot } from './buildHash.ts';
+export { parseBuild, serializeBuild, type BuildMode, type BuildSnapshot } from './buildHash.ts';
+
+/** Pedido do modo dano: a arma entra depois, uma por candidata. */
+export interface DamageRequest {
+  base: Omit<OptimizeRequest, 'weaponId'>;
+  settings: DamageSettings;
+}
 
 export class BuildConfig {
   weaponId = $state<number | null>(null);
@@ -14,6 +21,10 @@ export class BuildConfig {
   readonly lockedArmor = new SvelteMap<string, number>();
   readonly excludedArmor = new SvelteSet<number>();
   readonly excludedCharms = new SvelteSet<number>();
+  mode = $state<BuildMode>('skills');
+  /** Tipo de arma marcado no passo da arma (no modo dano, o tipo testado). */
+  weaponKind = $state('great-sword');
+  damage = $state<DamageSettings>(defaultDamageSettings());
 
   get hasPieceRules() {
     return this.lockedArmor.size + this.excludedArmor.size + this.excludedCharms.size > 0;
@@ -27,6 +38,27 @@ export class BuildConfig {
       lockedArmor: [...this.lockedArmor.values()],
       excludedArmor: [...this.excludedArmor],
       excludedCharms: [...this.excludedCharms],
+      mode: this.mode,
+      weaponKind: this.weaponKind,
+      damage: $state.snapshot(this.damage),
+    };
+  }
+
+  /** Pedido do modo dano, ou o motivo de ainda não dar para calcular. */
+  toDamageRequest(): DamageRequest | string {
+    if (this.damage.monsterId == null) return 'Escolha um monstro.';
+    if (this.damage.fixedWeapon && this.weaponId == null) return 'Escolha a arma ou desmarque "Só esta arma".';
+    const s = this.snapshot();
+    return {
+      base: {
+        charmId: this.charmId,
+        // Skills obrigatórias: sem nível mínimo, basta ter a skill
+        targets: s.targets.map((t) => ({ id: t.id, minLevel: t.minLevel ?? 1 })),
+        lockedArmor: s.lockedArmor,
+        excludedArmor: s.excludedArmor,
+        excludedCharms: s.excludedCharms,
+      },
+      settings: s.damage!,
     };
   }
 
@@ -61,6 +93,10 @@ export class BuildConfig {
     for (const id of clean.excludedArmor) this.excludedArmor.add(id);
     this.excludedCharms.clear();
     for (const id of clean.excludedCharms) this.excludedCharms.add(id);
+    this.mode = clean.mode ?? 'skills';
+    const kind = clean.weaponKind ?? data.weapons.find((w) => w.id === clean.weaponId)?.kind;
+    if (kind) this.weaponKind = kind;
+    this.damage = clean.damage ?? defaultDamageSettings();
   }
 
   addSkills(skillIds: number[]) {

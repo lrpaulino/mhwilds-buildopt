@@ -151,6 +151,61 @@ test.describe('desktop', { tag: '@desktop' }, () => {
     await openBuild(page);
     expect(await axeViolations(page)).toEqual([]);
   });
+
+  test('modo dano: compara as armas e mostra a build da linha escolhida', async ({ page }) => {
+    // Martelo contra Rey Dau, 2 armas, Abafadores 3 obrigatório
+    await openPage(page, '#m=d&k=hammer&mo=-1547364608&n=2&s=80:3');
+    const table = page.getByRole('table', { name: /Comparação de builds/ });
+    const rows = table.locator('tbody tr');
+    await expect(rows.first()).toContainText('Melhor geral', { timeout: 30_000 });
+    await expect(page.getByText(/Calculando arma/)).toHaveCount(0, { timeout: 30_000 });
+    await expect(rows.filter({ hasText: 'Melhor com' })).toHaveCount(1);
+    await expect(rows.first().getByText('ótimo comprovado')).toBeVisible();
+
+    const second = rows.filter({ hasText: 'Melhor com' }).locator('button[aria-pressed]');
+    const label = (await second.locator('strong').textContent())!;
+    await second.click();
+    await expect(second).toHaveAttribute('aria-pressed', 'true');
+    const result = page.locator('.pane.result');
+    await expect(result.getByRole('heading', { name: label })).toBeVisible();
+    await expect(result.getByRole('heading', { name: 'Skills de dano' })).toBeVisible();
+    await expect(result.getByText('Abafadores', { exact: false }).first()).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+
+    // Ficha de loadout: blocos estruturados primeiro, texto depois; Esc fecha
+    await rows.first().getByRole('button', { name: /Ficha/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Ficha da build' });
+    await expect(sheet).toBeVisible();
+    for (const block of [
+      'Arma',
+      'Stats efetivos',
+      'Armadura e amuleto',
+      'Matriz de skills',
+      'Gemas e encaixes',
+      'Bônus de conjunto',
+      'Trade-offs',
+      'Descrição',
+    ]) {
+      await expect(sheet.getByRole('heading', { name: block, exact: true })).toBeVisible();
+    }
+    await expect(sheet.getByRole('table', { name: /Pontos de cada skill/ })).toContainText('Abafadores');
+    await expect(sheet.getByLabel(/Notas/)).toBeVisible();
+    expect(await axeViolations(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+  });
+
+  test('modo dano pede monstro e recusa armas à distância', async ({ page }) => {
+    await openPage(page);
+    await page.getByRole('button', { name: 'Dano contra monstro' }).click();
+    await expect(page).toHaveURL(/m=d/);
+    await expect(page.locator('.pane.result')).toContainText('Escolha um monstro');
+    const monster = page.getByRole('combobox', { name: 'Monstro' });
+    await monster.fill('Rey Dau');
+    await monster.press('Enter');
+    await page.getByRole('radio', { name: 'Arco', exact: true }).click();
+    await expect(page.locator('.pane.result')).toContainText('só armas corpo a corpo');
+  });
 });
 
 test.describe('celular', { tag: '@mobile' }, () => {

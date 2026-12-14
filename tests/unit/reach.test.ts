@@ -74,6 +74,7 @@ const data: GameData = {
     { id: 40, name: 'Joia Fogo', kind: 'weapon', slot: 2, skills: [[1, 1]] },
     { id: 41, name: 'Joia Crítica', kind: 'weapon', slot: 1, skills: [[4, 1]] },
   ],
+  monsters: [],
 };
 
 const rules = (over: Partial<ReachRules> = {}): ReachRules => ({
@@ -168,6 +169,7 @@ describe('SkillReach com bônus de conjunto e de grupo', () => {
     ]),
     charms: [],
     decorations: [],
+    monsters: [],
   };
   const reach = new SkillReach(setData);
   /** Exclui as peças do conjunto além das `n` primeiras. */

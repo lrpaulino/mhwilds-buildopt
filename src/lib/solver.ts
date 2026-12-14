@@ -1,5 +1,6 @@
 import * as Comlink from 'comlink';
 import type { SolverApi } from './solver.worker.ts';
+import type { DamageSettings, WeaponSearch } from './damageMode.ts';
 import type { GameData, OptimizeRequest, OptimizeResult } from './types.ts';
 
 /**
@@ -10,6 +11,7 @@ import type { GameData, OptimizeRequest, OptimizeResult } from './types.ts';
 export interface Solver {
   init(data: GameData): Promise<void>;
   optimize(req: OptimizeRequest): Promise<OptimizeResult>;
+  damageSearch(req: OptimizeRequest, settings: DamageSettings): Promise<WeaponSearch>;
 }
 
 /** Cria o worker do otimizador e envia os dados do jogo. */
@@ -19,6 +21,7 @@ export async function createSolver(data: GameData): Promise<Solver> {
   const solver: Solver = {
     init: (d) => remote.init(d),
     optimize: (req) => remote.optimize(req),
+    damageSearch: (req, settings) => remote.damageSearch(req, settings),
   };
   await solver.init(data);
   return solver;

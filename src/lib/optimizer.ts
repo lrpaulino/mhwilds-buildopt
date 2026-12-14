@@ -50,9 +50,9 @@ const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const toMap = (pairs: SkillPair[]) => new Map(pairs);
 
 /** Expressão linear: variável → coeficiente. */
-type Linear = Map<string, number>;
+export type Linear = Map<string, number>;
 
-function addTerm(expr: Linear, name: string, coef: number) {
+export function addTerm(expr: Linear, name: string, coef: number) {
   if (coef === 0) return;
   expr.set(name, (expr.get(name) ?? 0) + coef);
 }
@@ -78,6 +78,52 @@ function fmtLinear(expr: Linear): string {
   const lines: string[] = [];
   for (let i = 0; i < parts.length; i += 12) lines.push(parts.slice(i, i + 12).join(' '));
   return lines.join('\n    ');
+}
+
+/** Partes de um modelo antes da serialização. */
+export interface ModelParts {
+  objective: Linear;
+  constraints: string[];
+  bounds: string[];
+  binaries: string[];
+  generals: string[];
+  /** Acrescenta uma restrição. */
+  row: (expr: Linear, op: '<=' | '>=' | '=', rhs: number) => void;
+}
+
+const wrapNames = (names: string[]) => {
+  const out: string[] = [];
+  for (let i = 0; i < names.length; i += 20) out.push(' ' + names.slice(i, i + 20).join(' '));
+  return out.join('\n');
+};
+
+/** Serializa as partes em formato CPLEX LP. */
+export function serializeModel(p: ModelParts): string {
+  return [
+    'Maximize',
+    ` obj: ${fmtLinear(p.objective)}`,
+    'Subject To',
+    ...p.constraints,
+    'Bounds',
+    ...p.bounds,
+    'Binary',
+    wrapNames(p.binaries),
+    'General',
+    wrapNames(p.generals),
+    'End',
+    '',
+  ].join('\n');
+}
+
+/** Erro de modelo sem solução: sugere afrouxar mínimos, travas e exclusões. */
+export function infeasibleError(req: OptimizeRequest, status: string): Error {
+  const hasPieceRules = !!(req.lockedArmor?.length || req.excludedArmor?.length || req.excludedCharms?.length);
+  return new Error(
+    `Não foi possível encontrar uma combinação que atinja as restrições mínimas exigidas (${status}). ` +
+      (hasPieceRules
+        ? 'Tente diminuir os níveis mínimos exigidos ou liberar peças travadas e excluídas.'
+        : 'Tente diminuir os níveis mínimos exigidos.'),
+  );
 }
 
 export class BuildOptimizer {
@@ -120,9 +166,15 @@ export class BuildOptimizer {
 
   /** Monta o modelo em formato CPLEX LP. */
   buildModel(req: OptimizeRequest): string {
+    return serializeModel(this.buildParts(req));
+  }
+
+  /** Partes do modelo, para quem precisa acrescentar variáveis e restrições (modo dano). */
+  buildParts(req: OptimizeRequest, { tieBreakers = true }: { tieBreakers?: boolean } = {}): ModelParts {
     const weapon = this.weaponById.get(req.weaponId);
     if (!weapon) throw new Error(`Arma com ID ${req.weaponId} não foi encontrada.`);
-    if (req.targets.length === 0) throw new Error('Selecione pelo menos uma habilidade desejada.');
+    const damageMode = req.levelWeights != null;
+    if (req.targets.length === 0 && !damageMode) throw new Error('Selecione pelo menos uma habilidade desejada.');
     let fixedCharm: Charm | null = null;
     if (req.charmId != null) {
       fixedCharm = this.charmById.get(req.charmId) ?? null;
@@ -241,8 +293,45 @@ export class BuildOptimizer {
 
       const minReq = t.minLevel != null ? Math.min(t.minLevel, maxLv) : 0;
       bounds.push(` ${minReq > 0 ? minReq : 0} <= e${sid} <= ${maxLv}`);
-      addTerm(objective, `e${sid}`, BASE_WEIGHT ** (n - 1 - rank));
+      // No modo dano, as habilidades alvo são só níveis mínimos: quem pontua são os pesos por nível
+      if (!damageMode) addTerm(objective, `e${sid}`, BASE_WEIGHT ** (n - 1 - rank));
     });
+
+    // Modo dano: g_{s,l} binária = "a habilidade s chega ao nível l". g_{s,l} ≤ g_{s,l−1} e
+    // Σ_l g_{s,l} ≤ r_s (nos bônus de conjunto/grupo, P_l·g_{s,l} ≤ r_s). Cada nível vale seu peso,
+    // em qualquer formato de curva; o modelo exato de dano (damageModel.ts) também usa essas variáveis.
+    const levelVars = new Set<string>();
+    for (const sid of Object.keys(req.levelWeights ?? {}).map(Number)) {
+      const thresholds = this.thresholds(sid);
+      const maxLv = thresholds ? Math.min(this.maxLevel(sid), thresholds.length) : this.maxLevel(sid);
+      const weights = req.levelWeights?.[sid] ?? [];
+      const total: Linear = new Map();
+      for (let l = 1; l <= maxLv; l++) {
+        const g = `g${sid}_${l}`;
+        levelVars.add(g);
+        addTerm(objective, g, weights[l - 1] ?? 0);
+        if (l > 1)
+          row(
+            new Map([
+              [g, 1],
+              [`g${sid}_${l - 1}`, -1],
+            ]),
+            '<=',
+            0,
+          );
+        if (thresholds) {
+          const reach: Linear = new Map([[g, thresholds[l - 1]]]);
+          rawExpr.get(sid)?.forEach((coef, name) => addTerm(reach, name, -coef));
+          row(reach, '<=', rawConst.get(sid) ?? 0);
+        } else {
+          addTerm(total, g, 1);
+        }
+      }
+      if (!thresholds && maxLv > 0) {
+        rawExpr.get(sid)?.forEach((coef, name) => addTerm(total, name, -coef));
+        row(total, '<=', rawConst.get(sid) ?? 0);
+      }
+    }
 
     // C7. Excedente acima do teto: o_s ≥ r_s − L_s (só onde r_s depende de variáveis).
     // Peças a mais de um conjunto não são pontos desperdiçados: os bônus ficam de fora.
@@ -251,46 +340,31 @@ export class BuildOptimizer {
       const expr: Linear = new Map([[`o${sid}`, 1]]);
       lin.forEach((coef, name) => addTerm(expr, name, -coef));
       row(expr, '>=', (rawConst.get(sid) ?? 0) - this.maxLevel(sid));
-      addTerm(objective, `o${sid}`, -OVERFLOW_PENALTY);
+      if (tieBreakers) addTerm(objective, `o${sid}`, -OVERFLOW_PENALTY);
     }
 
     // Bônus secundário: habilidades alvo nativas nas armaduras
     const targetIds = new Set(req.targets.map((t) => t.id));
-    this.armorSkills.forEach((m, i) =>
-      m.forEach((lv, sid) => targetIds.has(sid) && addTerm(objective, `a${i}`, NATIVE_BONUS * lv)),
-    );
+    if (tieBreakers)
+      this.armorSkills.forEach((m, i) =>
+        m.forEach((lv, sid) => targetIds.has(sid) && addTerm(objective, `a${i}`, NATIVE_BONUS * lv)),
+      );
 
     // Bônus terciário: encaixes de armadura livres
-    armor.forEach((a, i) => addTerm(objective, `a${i}`, FREE_SLOT_BONUS * sum(a.slots)));
-    this.armorDecos.forEach((d, m) => addTerm(objective, `d${m}`, -FREE_SLOT_BONUS * d.slot));
+    if (tieBreakers) {
+      armor.forEach((a, i) => addTerm(objective, `a${i}`, FREE_SLOT_BONUS * sum(a.slots)));
+      this.armorDecos.forEach((d, m) => addTerm(objective, `d${m}`, -FREE_SLOT_BONUS * d.slot));
+    }
 
     const binaries = [
       ...armor.map((_, i) => `a${i}`),
       ...(fixedCharm ? [] : charms.map((_, j) => `c${j}`)),
       ...thresholdVars,
+      ...levelVars,
     ];
     const generals = [...this.weaponDecos.map((_, k) => `w${k}`), ...this.armorDecos.map((_, m) => `d${m}`)];
 
-    const wrap = (names: string[]) => {
-      const out: string[] = [];
-      for (let i = 0; i < names.length; i += 20) out.push(' ' + names.slice(i, i + 20).join(' '));
-      return out.join('\n');
-    };
-
-    return [
-      'Maximize',
-      ` obj: ${fmtLinear(objective)}`,
-      'Subject To',
-      ...constraints,
-      'Bounds',
-      ...bounds,
-      'Binary',
-      wrap(binaries),
-      'General',
-      wrap(generals),
-      'End',
-      '',
-    ].join('\n');
+    return { objective, constraints, bounds, binaries, generals, row };
   }
 
   optimize(highs: Highs, req: OptimizeRequest): OptimizeResult {
@@ -299,17 +373,30 @@ export class BuildOptimizer {
     const sol = highs.solve(lp, SOLVER_OPTIONS);
     const solveMs = performance.now() - t0;
 
-    if (sol.Status !== 'Optimal') {
-      const hasPieceRules = !!(req.lockedArmor?.length || req.excludedArmor?.length || req.excludedCharms?.length);
-      throw new Error(
-        `Não foi possível encontrar uma combinação que atinja as restrições mínimas exigidas (${sol.Status}). ` +
-          (hasPieceRules
-            ? 'Tente diminuir os níveis mínimos exigidos ou liberar peças travadas e excluídas.'
-            : 'Tente diminuir os níveis mínimos exigidos.'),
-      );
-    }
-    const value = (name: string) => (sol.Columns as Record<string, { Primal: number }>)[name]?.Primal ?? 0;
+    if (sol.Status !== 'Optimal') throw infeasibleError(req, sol.Status);
+    const columns = sol.Columns as Record<string, { Primal: number }>;
+    return this.decode(req, (name) => columns[name]?.Primal ?? 0, sol.Status, solveMs);
+  }
 
+  /** Valores das variáveis de decisão de uma build (partida a quente de outro modelo). */
+  encode(r: OptimizeResult, req: OptimizeRequest): Map<string, number> {
+    const out = new Map<string, number>();
+    const chosen = new Set(r.armor.map((a) => a.id));
+    this.data.armor.forEach((a, i) => out.set(`a${i}`, chosen.has(a.id) ? 1 : 0));
+    if (req.charmId == null) this.data.charms.forEach((c, j) => out.set(`c${j}`, r.charm?.id === c.id ? 1 : 0));
+    const count = (slots: SlotEntry[], decos: Decoration[], prefix: string) =>
+      decos.forEach((d, k) => out.set(`${prefix}${k}`, slots.filter((s) => s.decoration?.id === d.id).length));
+    count(r.weapon.slots, this.weaponDecos, 'w');
+    count(
+      r.armor.flatMap((a) => a.slots),
+      this.armorDecos,
+      'd',
+    );
+    return out;
+  }
+
+  /** Converte os valores das variáveis numa build legível. */
+  decode(req: OptimizeRequest, value: (name: string) => number, status: string, solveMs: number): OptimizeResult {
     const weapon = this.weaponById.get(req.weaponId)!;
     const selectedArmor = this.data.armor
       .filter((_, i) => value(`a${i}`) > 0.5)
@@ -333,7 +420,7 @@ export class BuildOptimizer {
         ? { id: selectedCharm.id, name: selectedCharm.name, skills: this.named(selectedCharm.skills) }
         : null,
       skills: this.summarize(req, weapon, selectedArmor, selectedCharm, weaponSlots, armorSlots),
-      status: sol.Status,
+      status,
       solveMs,
     };
   }

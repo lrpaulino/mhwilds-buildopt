@@ -1,15 +1,20 @@
 // Baixa os catálogos do mhdb.io e os reduz aos campos que o app usa.
 // Usado pelo script `npm run data` (Node) e pela atualização automática no navegador.
-import type { GameData, Skill, SkillKind, SkillPair, Weapon } from './types.ts';
+import type { GameData, Hitzones, Monster, Skill, SkillKind, SkillPair, Weapon } from './types.ts';
 
 export const MHDB_URL = 'https://wilds.mhdb.io';
+/**
+ * Monstros: arquivos do repositório de dados que alimenta o mhdb.io. A API também tem /monsters,
+ * mas os nomes das partes só existem aqui (e o endpoint vive fora do ar).
+ */
+export const MONSTER_DATA_URL = 'https://raw.githubusercontent.com/LartTyler/mhdb-wilds-data/main/output/merged';
 export const LOCALE = 'pt-BR';
 
 /**
  * Versão do formato de `GameData`. Suba quando a transformação mudar: dados salvos
  * com um formato antigo são descartados e baixados de novo.
  */
-export const DATA_SCHEMA = 3;
+export const DATA_SCHEMA = 4;
 
 /** Pontos de fio que cada nível de Artesanato acrescenta. */
 export const HANDICRAFT_STEP = 10;
@@ -78,12 +83,27 @@ interface RawDecoration {
   skills?: RawSkillRef[];
 }
 
+type Localized = Record<string, string | undefined>;
+export interface RawMonster {
+  game_id: number;
+  species?: string;
+  names: Localized;
+  weaknesses?: { kind: string; element?: string; level?: number; condition?: string | null }[];
+  parts?: { part: string; multipliers: Partial<Hitzones> }[];
+}
+export interface RawPartName {
+  part: string;
+  names: Localized;
+}
+
 export interface RawCatalogs {
   skills: RawSkill[];
   armor: RawArmor[];
   weapons: RawWeapon[];
   charms: RawCharm[];
   decorations: RawDecoration[];
+  monsters?: RawMonster[];
+  partNames?: RawPartName[];
 }
 
 // Campos grandes que o app não usa ficam de fora do download (parâmetro `p` da API)
@@ -118,7 +138,18 @@ export async function downloadGameData(fetchFn: FetchLike = fetch, onFetch?: (ur
       return getJson<unknown[]>(fetchFn, url);
     }),
   ]);
-  const raw = Object.fromEntries(names.map((n, i) => [n, lists[i]])) as unknown as RawCatalogs;
+  const [monsters, partNames] = await Promise.all(
+    ['LargeMonsters', 'PartNames'].map((file) => {
+      const url = `${MONSTER_DATA_URL}/${file}.json`;
+      onFetch?.(url);
+      return getJson<unknown[]>(fetchFn, url);
+    }),
+  );
+  const raw = {
+    ...Object.fromEntries(names.map((n, i) => [n, lists[i]])),
+    monsters,
+    partNames,
+  } as unknown as RawCatalogs;
   return transformCatalogs(raw, version);
 }
 
@@ -196,6 +227,48 @@ function transformWeapon(w: RawWeapon): Weapon {
   return out;
 }
 
+const HITZONE_KEYS: (keyof Hitzones)[] = ['slash', 'blunt', 'pierce', 'fire', 'water', 'thunder', 'ice', 'dragon'];
+/** Partes sem nome em pt-BR nos dados. */
+const PART_FALLBACK: Record<string, string> = { hide: 'Couro' };
+
+const localized = (names: Localized, fallback: string) => names[LOCALE] ?? names.en ?? fallback;
+
+/** Monstros com hitzones; partes repetidas (ex.: vários "couro") ganham um número. */
+export function transformMonsters(monsters: RawMonster[], partNames: RawPartName[]): Monster[] {
+  const partName = new Map(partNames.map((p) => [p.part, p.names]));
+  return monsters
+    .map((m) => {
+      const parts = (m.parts ?? []).map((p) => ({
+        key: p.part,
+        name:
+          PART_FALLBACK[p.part] && !partName.get(p.part)?.[LOCALE]
+            ? PART_FALLBACK[p.part]
+            : localized(partName.get(p.part) ?? {}, p.part),
+        hitzones: Object.fromEntries(HITZONE_KEYS.map((k) => [k, p.multipliers[k] ?? 0])) as unknown as Hitzones,
+      }));
+      const count = new Map<string, number>();
+      for (const p of parts) count.set(p.name, (count.get(p.name) ?? 0) + 1);
+      const seen = new Map<string, number>();
+      for (const p of parts) {
+        if ((count.get(p.name) ?? 0) < 2) continue;
+        const n = (seen.get(p.name) ?? 0) + 1;
+        seen.set(p.name, n);
+        p.name = `${p.name} ${n}`;
+      }
+      return {
+        id: m.game_id,
+        name: localized(m.names, String(m.game_id)),
+        species: m.species ?? '',
+        weaknesses: (m.weaknesses ?? [])
+          .filter((w) => w.kind === 'element' && w.element && !w.condition)
+          .map((w) => ({ element: w.element!, level: w.level ?? 1 })),
+        parts,
+      };
+    })
+    .filter((m) => m.parts.length > 0)
+    .sort(byName);
+}
+
 /** Reduz os catálogos brutos ao formato `GameData`. */
 export function transformCatalogs(raw: RawCatalogs, version: string, fetchedAt = new Date().toISOString()): GameData {
   return {
@@ -231,6 +304,7 @@ export function transformCatalogs(raw: RawCatalogs, version: string, fetchedAt =
         slot: d.slot ?? 1,
         skills: skillPairs(d.skills),
       })),
+    monsters: transformMonsters(raw.monsters ?? [], raw.partNames ?? []),
   };
 }
 

@@ -4,16 +4,31 @@
   import X from '@lucide/svelte/icons/x';
   import { Tabs, Tooltip } from 'bits-ui';
   import { onMount } from 'svelte';
+  import DamageResults from './components/DamageResults.svelte';
+  import MonsterPanel from './components/MonsterPanel.svelte';
   import PriorityList from './components/PriorityList.svelte';
+  import IdCard from '@lucide/svelte/icons/id-card';
+  import LoadoutSheet from './components/LoadoutSheet.svelte';
   import Results from './components/Results.svelte';
   import SkillPicker from './components/SkillPicker.svelte';
+  import UptimePanel from './components/UptimePanel.svelte';
   import WeaponPicker from './components/WeaponPicker.svelte';
   import Panel from './components/ui/Panel.svelte';
   import SearchSelect from './components/ui/SearchSelect.svelte';
   import { equipmentIconUrl, statIconUrl, weaponIconUrl } from './lib/assets.ts';
   import { baseLevels } from './lib/baseLevels.ts';
-  import { BuildConfig, parseBuild } from './lib/build.svelte.ts';
-  import { ARMOR_KIND_LABEL } from './lib/labels.ts';
+  import { BuildConfig, parseBuild, type BuildMode } from './lib/build.svelte.ts';
+  import {
+    candidateWeapons,
+    comparisonRows,
+    isMeleeKind,
+    MAX_WEAPON_COUNT,
+    damageContext,
+    type DamageSettings,
+    type WeaponSearch,
+  } from './lib/damageMode.ts';
+  import { DAMAGE_SKILL_IDS } from './lib/damage.ts';
+  import { ARMOR_KIND_LABEL, weaponKindLabel } from './lib/labels.ts';
   import { SkillReach, type ReachRules } from './lib/reach.ts';
   import { loadGameData, updateGameData } from './lib/dataStore.ts';
   import { createSolver, type Solver } from './lib/solver.ts';
@@ -32,6 +47,8 @@
 
   /** Espera depois da última mudança antes de otimizar. */
   const DEBOUNCE_MS = 250;
+  /** No modo dano cada arma leva cerca de 2 s: espera um pouco mais antes de recomeçar. */
+  const DAMAGE_DEBOUNCE_MS = 600;
 
   const build = new BuildConfig();
 
@@ -76,8 +93,13 @@
   let weaponOpen = $state(true);
   let charmOpen = $state(false);
   let skillsOpen = $state(true);
-  /** Tipo de arma marcado no passo 1 (o WeaponPicker começa no da arma escolhida). */
-  let weaponKind = $state('great-sword');
+  let monsterOpen = $state(true);
+  let conditionsOpen = $state(false);
+  const damageMode = $derived(build.mode === 'damage');
+  /** Número do passo nos painéis (o modo dano tem o passo do monstro antes). */
+  const step = (n: number) => (damageMode ? n + 1 : n);
+  const DAMAGE_SKILLS: ReadonlySet<number> = new Set(DAMAGE_SKILL_IDS);
+  const fmtDamage = (x: number) => x.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 
   const targetsInResult = $derived(result?.skills.filter((s) => s.isTarget) ?? []);
   const acquired = $derived(targetsInResult.filter((s) => s.level > 0).length);
@@ -126,10 +148,11 @@
   // respostas de pedidos antigos são descartadas.
   let seq = 0;
   $effect(() => {
+    const id = ++seq;
+    if (build.mode !== 'skills') return;
     const req = build.toRequest();
     const s = solver;
     if (!s || !data) return;
-    const id = ++seq;
     if (typeof req === 'string') {
       hint = req;
       result = null;
@@ -154,6 +177,97 @@
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
   });
+
+  // Modo dano: testa as armas candidatas uma a uma no worker. A tabela cresce a cada arma; uma
+  // mudança na configuração abandona a busca antiga ao fim da arma em andamento.
+  let searches = $state.raw<WeaponSearch[]>([]);
+  /** Configurações com que `searches` foi calculada (a ficha usa estas, não as da tela). */
+  let searchSettings = $state.raw<DamageSettings | null>(null);
+  /** Linha cuja ficha de loadout está aberta. */
+  let sheetKey = $state<string | null>(null);
+  let damageProgress = $state<{ done: number; total: number } | null>(null);
+  let damageError = $state<string | null>(null);
+  /** Armas sem build possível (skills obrigatórias, travas). */
+  let skipped = $state<string[]>([]);
+  let selectedRow = $state<string | null>(null);
+
+  const weaponsById = $derived(new Map((data?.weapons ?? []).map((w) => [w.id, w])));
+  const monster = $derived(data?.monsters.find((m) => m.id === build.damage.monsterId) ?? null);
+  const rows = $derived(comparisonRows(searches, (id) => weaponsById.get(id)?.name ?? String(id)));
+  const shownRow = $derived(rows.find((r) => r.key === selectedRow) ?? rows[0] ?? null);
+  const damageResult = $derived(shownRow?.candidate.result ?? null);
+  const sheet = $derived.by(() => {
+    const row = rows.find((r) => r.key === sheetKey);
+    const weapon = row && weaponsById.get(row.weaponId);
+    const m = searchSettings && data?.monsters.find((x) => x.id === searchSettings!.monsterId);
+    return row && weapon && m && searchSettings
+      ? { row, weapon, monster: m, ctx: damageContext(weapon, m, searchSettings) }
+      : null;
+  });
+
+  let damageSeq = 0;
+  $effect(() => {
+    const id = ++damageSeq;
+    if (build.mode !== 'damage') return;
+    const req = build.toDamageRequest();
+    const kind = build.weaponKind;
+    const weaponId = build.weaponId;
+    const s = solver;
+    const d = data;
+    if (!s || !d) return;
+    const m = typeof req === 'string' ? null : d.monsters.find((x) => x.id === req.settings.monsterId);
+    const weapons = typeof req === 'string' || !m ? [] : candidateWeapons(d, kind, m, req.settings, weaponId);
+    if (typeof req === 'string' || weapons.length === 0) {
+      hint =
+        typeof req === 'string'
+          ? req
+          : isMeleeKind(kind) || req.settings.fixedWeapon
+            ? 'Nenhuma arma corpo a corpo para testar.'
+            : `O modo dano cobre só armas corpo a corpo; ${weaponKindLabel(kind)} fica para depois.`;
+      searches = [];
+      damageProgress = null;
+      damageError = null;
+      skipped = [];
+      pending = false;
+      return;
+    }
+    hint = null;
+    const timer = setTimeout(async () => {
+      pending = true;
+      damageProgress = { done: 0, total: weapons.length };
+      const found: WeaponSearch[] = [];
+      const errors: { weapon: string; message: string }[] = [];
+      for (const w of weapons) {
+        try {
+          found.push(await s.damageSearch({ ...req.base, weaponId: w.id }, req.settings));
+        } catch (err) {
+          errors.push({ weapon: w.name, message: err instanceof Error ? err.message : String(err) });
+        }
+        if (id !== damageSeq) return;
+        // A tabela antiga fica na tela até a primeira arma nova terminar
+        if (found.length > 0) {
+          searches = [...found];
+          searchSettings = req.settings;
+        }
+        damageProgress = { done: found.length + errors.length, total: weapons.length };
+      }
+      if (found.length === 0) searches = [];
+      damageError = found.length === 0 ? (errors[0]?.message ?? 'Nenhuma build possível.') : null;
+      skipped = found.length === 0 ? [] : errors.map((e) => e.weapon);
+      damageProgress = null;
+      pending = false;
+    }, DAMAGE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  });
+
+  function setMode(mode: BuildMode | '') {
+    if (!mode || mode === build.mode) return;
+    build.mode = mode;
+    result = null;
+    error = null;
+    hint = null;
+    selectedRow = null;
+  }
 
   function tourSeen() {
     try {
@@ -198,7 +312,7 @@
         charmOpen = view === 'charm';
         skillsOpen = view === 'skills';
       },
-      setWeaponKind: (kind) => (weaponKind = kind),
+      setWeaponKind: (kind) => (build.weaponKind = kind),
       setWeapon: (id) => (build.weaponId = id),
       setSkills: (ids) => (build.targets = ids.map((id) => ({ id, minLevel: null }))),
       onEnd() {
@@ -253,7 +367,9 @@
         <Tabs.Trigger value="config" class="tab">Configurar</Tabs.Trigger>
         <Tabs.Trigger value="build" class="tab">
           Build
-          {#if result}<span class="tab-count">{acquired}/{targetsInResult.length}</span>{/if}
+          {#if damageMode}
+            {#if shownRow}<span class="tab-count">{fmtDamage(shownRow.candidate.damage.total)}</span>{/if}
+          {:else if result}<span class="tab-count">{acquired}/{targetsInResult.length}</span>{/if}
         </Tabs.Trigger>
       </Tabs.List>
     </Tabs.Root>
@@ -265,15 +381,65 @@
         {:else if !data}
           <p class="loading"><LoaderCircle size={18} class="spin" /> Carregando dados do jogo…</p>
         {:else}
-          <Panel step={1} title="Arma" tour="weapon" collapsible bind:open={weaponOpen}>
+          <div class="mode" role="group" aria-label="Modo de otimização">
+            <button type="button" aria-pressed={!damageMode} onclick={() => setMode('skills')}>
+              Habilidades desejadas
+            </button>
+            <button type="button" aria-pressed={damageMode} onclick={() => setMode('damage')}>
+              Dano contra monstro
+            </button>
+          </div>
+
+          {#if damageMode}
+            <Panel step={1} title="Monstro" collapsible bind:open={monsterOpen}>
+              {#snippet summary()}
+                {monster ? monster.name : 'Nenhum monstro escolhido'}
+              {/snippet}
+              <MonsterPanel monsters={data.monsters} bind:settings={build.damage} weaponKind={build.weaponKind} />
+            </Panel>
+          {/if}
+
+          <Panel step={step(1)} title="Arma" tour="weapon" collapsible bind:open={weaponOpen}>
             {#snippet summary()}
-              {weapon ? `${weapon.name} · R${weapon.rarity}` : 'Nenhuma arma escolhida'}
+              {#if damageMode && !build.damage.fixedWeapon}
+                {build.damage.weaponCount} melhores de {weaponKindLabel(build.weaponKind)}
+              {:else}
+                {weapon ? `${weapon.name} · R${weapon.rarity}` : 'Nenhuma arma escolhida'}
+              {/if}
             {/snippet}
-            <WeaponPicker weapons={data.weapons} {skillsById} bind:value={build.weaponId} bind:kind={weaponKind} />
+            {#if damageMode}
+              <div class="weapon-mode">
+                <label>
+                  Testar as
+                  <input
+                    type="number"
+                    min="1"
+                    max={MAX_WEAPON_COUNT}
+                    value={build.damage.weaponCount}
+                    disabled={build.damage.fixedWeapon}
+                    onchange={(e) => {
+                      const n = e.currentTarget.valueAsNumber;
+                      if (Number.isFinite(n))
+                        build.damage.weaponCount = Math.max(1, Math.min(MAX_WEAPON_COUNT, Math.round(n)));
+                    }}
+                  />
+                  melhores do tipo
+                </label>
+                <label>
+                  <input type="checkbox" bind:checked={build.damage.fixedWeapon} /> Só a arma escolhida
+                </label>
+              </div>
+            {/if}
+            <WeaponPicker
+              weapons={data.weapons}
+              {skillsById}
+              bind:value={build.weaponId}
+              bind:kind={build.weaponKind}
+            />
           </Panel>
 
           <Panel
-            step={2}
+            step={step(2)}
             title="Amuleto"
             tour="charm"
             tag="opcional"
@@ -315,9 +481,12 @@
           </Panel>
 
           <Panel
-            step={3}
-            title="Habilidades desejadas"
-            hint="A primeira da lista tem a maior prioridade."
+            step={step(3)}
+            title={damageMode ? 'Skills obrigatórias' : 'Habilidades desejadas'}
+            tag={damageMode ? 'opcional' : undefined}
+            hint={damageMode
+              ? 'Cada uma precisa chegar ao nível mínimo (1, se não marcar). O resto vai para o dano.'
+              : 'A primeira da lista tem a maior prioridade.'}
             collapsible
             bind:open={skillsOpen}
           >
@@ -331,7 +500,7 @@
               selected={targetIds}
               onadd={(ids) => build.addSkills(ids)}
               {base}
-              {weaponKind}
+              weaponKind={build.weaponKind}
               {weapon}
               {unreachable}
             />
@@ -343,6 +512,17 @@
               warnings={targetWarnings}
             />
           </Panel>
+
+          {#if damageMode}
+            <Panel step={step(4)} title="Condições da luta" tag="opcional" collapsible bind:open={conditionsOpen}>
+              {#snippet summary()}
+                {Object.keys(build.damage.uptime).length === 0
+                  ? 'Tempos ativos padrão'
+                  : `${Object.keys(build.damage.uptime).length} ajustada(s)`}
+              {/snippet}
+              <UptimePanel bind:uptime={build.damage.uptime} {skillsById} />
+            </Panel>
+          {/if}
 
           {#if build.hasPieceRules}
             <Panel title="Peças travadas e excluídas">
@@ -389,38 +569,116 @@
       </div>
 
       <div class={['pane', 'result', tab === 'build' && 'active']} aria-busy={pending}>
-        <Panel icon={statIconUrl('skills')} title="Sua build">
-          {#if error}
-            <div class="error">
-              <strong>Não foi possível montar a build.</strong>
-              <p>{error}</p>
-            </div>
+        {#if damageMode}
+          <Panel icon={statIconUrl('attack')} title={monster ? `Dano contra ${monster.name}` : 'Dano contra monstro'}>
+            {#if damageError}
+              <div class="error">
+                <strong>Não foi possível montar a build.</strong>
+                <p>{damageError}</p>
+              </div>
+            {/if}
+            {#if rows.length > 0}
+              <div class={['result-body', pending && !damageProgress && 'stale']}>
+                <DamageResults
+                  {rows}
+                  bind:selected={() => shownRow?.key ?? null, (v) => (selectedRow = v)}
+                  {weaponsById}
+                  {skillsById}
+                  progress={damageProgress}
+                  onsheet={(key) => (sheetKey = key)}
+                />
+                {#if skipped.length > 0}
+                  <p class="note">Sem build possível com as skills obrigatórias: {skipped.join(', ')}.</p>
+                {/if}
+                <p class="note">
+                  Dano esperado por golpe, na média das partes com peso. Condicionais entram pelo % de tempo ativo;
+                  Elemento Crítico e Olho da Mente usam valores estimados.
+                </p>
+              </div>
+            {:else if !damageError}
+              <div class="empty">
+                <img src={weaponIconUrl(isMeleeKind(build.weaponKind) ? build.weaponKind : 'great-sword')} alt="" />
+                {#if pending || (!hint && data)}
+                  <p>
+                    <LoaderCircle size={16} class="spin" />
+                    {damageProgress
+                      ? `Calculando arma ${damageProgress.done + 1} de ${damageProgress.total}…`
+                      : 'Preparando…'}
+                  </p>
+                {:else}
+                  <p>{hint ?? 'Escolha o monstro e o tipo de arma: a comparação aparece aqui.'}</p>
+                {/if}
+              </div>
+            {/if}
+          </Panel>
+          {#if damageResult && shownRow}
+            <Panel icon={statIconUrl('skills')} title={shownRow.label}>
+              {#snippet actions()}
+                <button type="button" class="btn" onclick={() => (sheetKey = shownRow.key)}>
+                  <IdCard size={14} /> Ver ficha
+                </button>
+              {/snippet}
+              <div class={['result-body', pending && !damageProgress && 'stale']}>
+                <Results
+                  result={damageResult}
+                  damageSkills={DAMAGE_SKILLS}
+                  lockedArmor={lockedIds}
+                  charmFixed={build.charmId != null}
+                  onlock={(id, kind) => build.toggleLock(id, kind)}
+                  onexclude={(id, kind) => build.excludeArmor(id, kind)}
+                  onexcludecharm={(id) => build.excludeCharm(id)}
+                  ontogglecharm={toggleCharm}
+                  {skillsById}
+                  {decoById}
+                />
+              </div>
+            </Panel>
           {/if}
-          {#if result}
-            <div class={['result-body', pending && 'stale']}>
-              <Results
-                {result}
-                lockedArmor={lockedIds}
-                charmFixed={build.charmId != null}
-                onlock={(id, kind) => build.toggleLock(id, kind)}
-                onexclude={(id, kind) => build.excludeArmor(id, kind)}
-                onexcludecharm={(id) => build.excludeCharm(id)}
-                ontogglecharm={toggleCharm}
-                {skillsById}
-                {decoById}
-              />
-            </div>
-          {:else if !error}
-            <div class="empty">
-              <img src={weaponIconUrl('great-sword')} alt="" />
-              {#if pending || (!hint && data)}
-                <p><LoaderCircle size={16} class="spin" /> Calculando a melhor combinação…</p>
-              {:else}
-                <p>{hint ?? 'Escolha a arma e as habilidades: a build aparece aqui na hora.'}</p>
-              {/if}
-            </div>
+          {#if sheet}
+            <LoadoutSheet
+              row={sheet.row}
+              weapon={sheet.weapon}
+              monster={sheet.monster}
+              ctx={sheet.ctx}
+              {skillsById}
+              {decoById}
+              onClose={() => (sheetKey = null)}
+            />
           {/if}
-        </Panel>
+        {:else}
+          <Panel icon={statIconUrl('skills')} title="Sua build">
+            {#if error}
+              <div class="error">
+                <strong>Não foi possível montar a build.</strong>
+                <p>{error}</p>
+              </div>
+            {/if}
+            {#if result}
+              <div class={['result-body', pending && 'stale']}>
+                <Results
+                  {result}
+                  lockedArmor={lockedIds}
+                  charmFixed={build.charmId != null}
+                  onlock={(id, kind) => build.toggleLock(id, kind)}
+                  onexclude={(id, kind) => build.excludeArmor(id, kind)}
+                  onexcludecharm={(id) => build.excludeCharm(id)}
+                  ontogglecharm={toggleCharm}
+                  {skillsById}
+                  {decoById}
+                />
+              </div>
+            {:else if !error}
+              <div class="empty">
+                <img src={weaponIconUrl('great-sword')} alt="" />
+                {#if pending || (!hint && data)}
+                  <p><LoaderCircle size={16} class="spin" /> Calculando a melhor combinação…</p>
+                {:else}
+                  <p>{hint ?? 'Escolha a arma e as habilidades: a build aparece aqui na hora.'}</p>
+                {/if}
+              </div>
+            {/if}
+          </Panel>
+        {/if}
       </div>
     </main>
 
@@ -428,6 +686,13 @@
       <span class="bb-summary">
         {#if pending}
           <LoaderCircle size={14} class="spin" /> Recalculando…
+        {:else if damageMode}
+          {#if shownRow}
+            <img src={statIconUrl('attack')} alt="" />
+            <strong>{fmtDamage(shownRow.candidate.damage.total)}</strong> de dano por golpe
+          {:else}
+            {damageError ? 'Sem build possível' : (hint ?? 'Calculando…')}
+          {/if}
         {:else if result}
           <img src={equipmentIconUrl('head')} alt="" />
           <strong>{acquired}/{targetsInResult.length}</strong> habilidades ativadas
@@ -566,6 +831,58 @@
 
   .result-body {
     transition: opacity 0.2s;
+  }
+
+  .mode {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface-sunken);
+  }
+
+  .mode button {
+    padding: var(--sp-2);
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-2);
+    font-family: var(--font-title);
+    font-size: var(--fs-sm);
+    font-weight: 700;
+  }
+
+  .mode button[aria-pressed='true'] {
+    background: var(--gold-soft);
+    color: var(--gold);
+    box-shadow: inset 0 0 0 1px var(--gold-dim);
+  }
+
+  .weapon-mode {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-2) var(--sp-4);
+    margin-bottom: var(--sp-3);
+    color: var(--text-2);
+    font-size: var(--fs-sm);
+  }
+
+  .weapon-mode label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+  }
+
+  .weapon-mode input[type='number'] {
+    width: 3.4rem;
+  }
+
+  .note {
+    margin-top: var(--sp-2);
+    color: var(--text-3);
+    font-size: var(--fs-xs);
   }
 
   .result-body.stale {

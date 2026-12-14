@@ -39,6 +39,8 @@
     ontogglecharm: (charmId: number) => void;
     skillsById: Map<number, Skill>;
     decoById: Map<number, Decoration>;
+    /** Modo dano: skills que entram no cálculo (mostradas à parte); ausente no modo habilidades. */
+    damageSkills?: ReadonlySet<number>;
   }
 
   let {
@@ -51,13 +53,16 @@
     ontogglecharm,
     skillsById,
     decoById,
+    damageSkills,
   }: Props = $props();
 
   const decoSkills = (id: number) =>
     (decoById.get(id)?.skills ?? []).map(([sid, lv]) => `${skillsById.get(sid)?.name ?? sid} +${lv}`).join(', ');
 
   const targets = $derived(result.skills.filter((s) => s.isTarget));
-  const extras = $derived(result.skills.filter((s) => !s.isTarget));
+  const extras = $derived(result.skills.filter((s) => !s.isTarget && !damageSkills?.has(s.id)));
+  const damageList = $derived(result.skills.filter((s) => !s.isTarget && damageSkills?.has(s.id)));
+  const showTargets = $derived(!damageSkills || targets.length > 0);
   const acquired = $derived(targets.filter((s) => s.level > 0).length);
   const maxed = $derived(targets.filter((s) => s.level >= s.maxLevel).length);
   const allSlots = $derived([...result.weapon.slots, ...result.armor.flatMap((a) => a.slots)]);
@@ -237,12 +242,14 @@
 <div class="results">
   <header class="head" data-tour="result-head">
     <div class="summary">
-      <span class="stat" title="Habilidades desejadas ativadas">
-        <strong>{acquired}/{targets.length}</strong> ativadas
-      </span>
-      <span class="stat" title="Habilidades desejadas no nível máximo">
-        <strong>{maxed}/{targets.length}</strong> no máx.
-      </span>
+      {#if showTargets}
+        <span class="stat" title="Habilidades desejadas ativadas">
+          <strong>{acquired}/{targets.length}</strong> ativadas
+        </span>
+        <span class="stat" title="Habilidades desejadas no nível máximo">
+          <strong>{maxed}/{targets.length}</strong> no máx.
+        </span>
+      {/if}
       <span class="stat" title="Gemas usadas">
         <img src={statIconUrl('decoration')} alt="" /><strong>{gemCount}</strong> gemas
       </span>
@@ -334,20 +341,36 @@
     </ul>
   </section>
 
-  <section data-tour="result-skills">
-    <h3><img src={statIconUrl('skills')} alt="" /> Habilidades desejadas</h3>
-    <ol class="skills">
-      {#each targets as info (info.id)}
-        {@render skillRow(info)}
-      {/each}
-    </ol>
-  </section>
+  {#if damageSkills}
+    <section>
+      <h3><img src={statIconUrl('attack')} alt="" /> Skills de dano</h3>
+      <ol class="skills">
+        {#each damageList as info (info.id)}
+          {@render skillRow(info)}
+        {/each}
+      </ol>
+    </section>
+  {/if}
+
+  {#if showTargets}
+    <section data-tour="result-skills">
+      <h3>
+        <img src={statIconUrl('skills')} alt="" />
+        {damageSkills ? 'Skills obrigatórias' : 'Habilidades desejadas'}
+      </h3>
+      <ol class="skills">
+        {#each targets as info (info.id)}
+          {@render skillRow(info)}
+        {/each}
+      </ol>
+    </section>
+  {/if}
 
   {#if extras.length > 0}
     <Collapsible.Root bind:open={showExtras}>
       <Collapsible.Trigger class="extras-trigger">
         <ChevronRight size={15} class={showExtras ? 'chev open' : 'chev'} />
-        Habilidades extras ({extras.length})
+        {damageSkills ? 'Outras habilidades' : 'Habilidades extras'} ({extras.length})
       </Collapsible.Trigger>
       <Collapsible.Content>
         <ol class="skills extras">
@@ -359,7 +382,9 @@
     </Collapsible.Root>
   {/if}
 
-  <p class="meta">Resolvido em {Math.round(result.solveMs)} ms.</p>
+  {#if !damageSkills}
+    <p class="meta">Resolvido em {Math.round(result.solveMs)} ms.</p>
+  {/if}
 </div>
 
 <style>
