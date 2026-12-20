@@ -28,6 +28,8 @@ const KIND_LABEL: Record<string, string> = {
   legs: 'Pernas',
 };
 const SLOT_LEVELS = [1, 2, 3];
+/** Chave dos encaixes do amuleto nas distribuições de gemas. */
+const CHARM_KEY = -1;
 const DEFAULT_MAX_LEVEL = 7;
 
 /** Peso da hierarquia: com níveis ≤ 7, um nível da prioridade k vale mais que todos os de prioridade menor. */
@@ -48,6 +50,9 @@ export const SOLVER_OPTIONS: Partial<HighsOptions> = {
 const countSlotsAtLeast = (slots: number[], level: number) => slots.filter((s) => s >= level).length;
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 const toMap = (pairs: SkillPair[]) => new Map(pairs);
+/** Tamanhos dos encaixes de um tipo no amuleto (os amuletos do jogo não têm). */
+const charmSlots = (c: Charm | null, kind: 'weapon' | 'armor') =>
+  (c?.slots ?? []).filter((s) => s.kind === kind).map((s) => s.size);
 
 /** Expressão linear: variável → coeficiente. */
 export type Linear = Map<string, number>;
@@ -130,11 +135,9 @@ export class BuildOptimizer {
   readonly data: GameData;
   private skillById = new Map<number, GameData['skills'][number]>();
   private weaponById = new Map<number, Weapon>();
-  private charmById = new Map<number, Charm>();
   private weaponDecos: Decoration[];
   private armorDecos: Decoration[];
   private armorSkills: Map<number, number>[];
-  private charmSkills: Map<number, number>[];
   private wdecoSkills: Map<number, number>[];
   private adecoSkills: Map<number, number>[];
 
@@ -142,11 +145,9 @@ export class BuildOptimizer {
     this.data = data;
     for (const s of data.skills) this.skillById.set(s.id, s);
     for (const w of data.weapons) this.weaponById.set(w.id, w);
-    for (const c of data.charms) this.charmById.set(c.id, c);
     this.weaponDecos = data.decorations.filter((d) => d.kind === 'weapon');
     this.armorDecos = data.decorations.filter((d) => d.kind === 'armor');
     this.armorSkills = data.armor.map((a) => toMap(a.skills));
-    this.charmSkills = data.charms.map((c) => toMap(c.skills));
     this.wdecoSkills = this.weaponDecos.map((d) => toMap(d.skills));
     this.adecoSkills = this.armorDecos.map((d) => toMap(d.skills));
   }
@@ -164,6 +165,11 @@ export class BuildOptimizer {
     return this.skillById.get(skillId)?.name ?? `Habilidade ${skillId}`;
   }
 
+  /** Amuletos do pedido: os do jogo e, no fim, o aleatório do jogador. */
+  private charms(req: OptimizeRequest): Charm[] {
+    return req.customCharm ? [...this.data.charms, req.customCharm] : this.data.charms;
+  }
+
   /** Monta o modelo em formato CPLEX LP. */
   buildModel(req: OptimizeRequest): string {
     return serializeModel(this.buildParts(req));
@@ -175,13 +181,14 @@ export class BuildOptimizer {
     if (!weapon) throw new Error(`Arma com ID ${req.weaponId} não foi encontrada.`);
     const damageMode = req.levelWeights != null;
     if (req.targets.length === 0 && !damageMode) throw new Error('Selecione pelo menos uma habilidade desejada.');
+    const charms = this.charms(req);
     let fixedCharm: Charm | null = null;
     if (req.charmId != null) {
-      fixedCharm = this.charmById.get(req.charmId) ?? null;
+      fixedCharm = charms.find((c) => c.id === req.charmId) ?? null;
       if (!fixedCharm) throw new Error('Amuleto selecionado inválido ou não encontrado.');
     }
 
-    const { armor, charms } = this.data;
+    const { armor } = this.data;
     const constraints: string[] = [];
     let rowId = 0;
     const row = (expr: Linear, op: '<=' | '>=' | '=', rhs: number) => {
@@ -218,20 +225,28 @@ export class BuildOptimizer {
       charms.forEach((c, j) => excludedCharms.has(c.id) && row(new Map([[`c${j}`, 1]]), '=', 0));
     }
 
-    // C3. Encaixes da arma (u_d → w{k})
+    // Encaixes do amuleto de um tipo: constante no fixo, −encaixes·c{j} nos candidatos
+    const charmCapacity = (expr: Linear, kind: 'weapon' | 'armor', L: number) => {
+      if (fixedCharm) return countSlotsAtLeast(charmSlots(fixedCharm, kind), L);
+      charms.forEach((c, j) => addTerm(expr, `c${j}`, -countSlotsAtLeast(charmSlots(c, kind), L)));
+      return 0;
+    };
+
+    // C3. Encaixes da arma, mais os de arma do amuleto (u_d → w{k})
     for (const L of SLOT_LEVELS) {
       const expr: Linear = new Map();
       this.weaponDecos.forEach((d, k) => d.slot >= L && addTerm(expr, `w${k}`, 1));
-      if (expr.size > 0) row(expr, '<=', countSlotsAtLeast(weapon.slots, L));
+      if (expr.size === 0) continue;
+      row(expr, '<=', countSlotsAtLeast(weapon.slots, L) + charmCapacity(expr, 'weapon', L));
     }
 
-    // C4. Encaixes agregados das armaduras (v_d → d{m})
+    // C4. Encaixes agregados das armaduras, mais os de armadura do amuleto (v_d → d{m})
     for (const L of SLOT_LEVELS) {
       const expr: Linear = new Map();
       this.armorDecos.forEach((d, m) => d.slot >= L && addTerm(expr, `d${m}`, 1));
       if (expr.size === 0) continue;
       armor.forEach((a, i) => addTerm(expr, `a${i}`, -countSlotsAtLeast(a.slots, L)));
-      row(expr, '<=', 0);
+      row(expr, '<=', charmCapacity(expr, 'armor', L));
     }
 
     // Nível bruto r_s = constante (arma, amuleto fixo) + termo linear
@@ -246,7 +261,7 @@ export class BuildOptimizer {
     if (fixedCharm) {
       for (const [sid, lv] of fixedCharm.skills) rawConst.set(sid, (rawConst.get(sid) ?? 0) + lv);
     } else {
-      this.charmSkills.forEach((m, j) => m.forEach((lv, sid) => addRaw(sid, `c${j}`, lv)));
+      charms.forEach((c, j) => c.skills.forEach(([sid, lv]) => addRaw(sid, `c${j}`, lv)));
     }
     this.armorSkills.forEach((m, i) => m.forEach((lv, sid) => addRaw(sid, `a${i}`, lv)));
     this.wdecoSkills.forEach((m, k) => m.forEach((lv, sid) => addRaw(sid, `w${k}`, lv)));
@@ -383,15 +398,12 @@ export class BuildOptimizer {
     const out = new Map<string, number>();
     const chosen = new Set(r.armor.map((a) => a.id));
     this.data.armor.forEach((a, i) => out.set(`a${i}`, chosen.has(a.id) ? 1 : 0));
-    if (req.charmId == null) this.data.charms.forEach((c, j) => out.set(`c${j}`, r.charm?.id === c.id ? 1 : 0));
+    if (req.charmId == null) this.charms(req).forEach((c, j) => out.set(`c${j}`, r.charm?.id === c.id ? 1 : 0));
     const count = (slots: SlotEntry[], decos: Decoration[], prefix: string) =>
       decos.forEach((d, k) => out.set(`${prefix}${k}`, slots.filter((s) => s.decoration?.id === d.id).length));
-    count(r.weapon.slots, this.weaponDecos, 'w');
-    count(
-      r.armor.flatMap((a) => a.slots),
-      this.armorDecos,
-      'd',
-    );
+    const charm = r.charm?.slots ?? [];
+    count([...r.weapon.slots, ...charm], this.weaponDecos, 'w');
+    count([...r.armor.flatMap((a) => a.slots), ...charm], this.armorDecos, 'd');
     return out;
   }
 
@@ -401,25 +413,44 @@ export class BuildOptimizer {
     const selectedArmor = this.data.armor
       .filter((_, i) => value(`a${i}`) > 0.5)
       .sort((a, b) => ARMOR_KINDS.indexOf(a.kind) - ARMOR_KINDS.indexOf(b.kind));
+    const charms = this.charms(req);
     const selectedCharm =
       req.charmId != null
-        ? this.charmById.get(req.charmId)!
-        : (this.data.charms.find((_, j) => value(`c${j}`) > 0.5) ?? null);
+        ? charms.find((c) => c.id === req.charmId)!
+        : (charms.find((_, j) => value(`c${j}`) > 0.5) ?? null);
     const expand = (decos: Decoration[], prefix: string) =>
       decos.flatMap((d, k) => Array<Decoration>(Math.max(0, Math.round(value(`${prefix}${k}`)))).fill(d));
     const selectedWdecos = expand(this.weaponDecos, 'w');
     const selectedAdecos = expand(this.armorDecos, 'd');
 
-    const weaponSlots = assignDecosToSlots(weapon.slots, selectedWdecos);
-    const armorSlots = assignDecosAcrossPieces(selectedArmor, selectedAdecos);
+    // O amuleto entra como mais uma "peça" em cada distribuição, com os encaixes do tipo certo.
+    // Chave negativa: ids de arma e armadura não são negativos, os de amuleto podem coincidir com eles.
+    const weaponSide = assignDecosAcrossPieces(
+      [weapon, { id: CHARM_KEY, slots: charmSlots(selectedCharm, 'weapon') }],
+      selectedWdecos,
+    );
+    const armorSlots = assignDecosAcrossPieces(
+      [...selectedArmor, { id: CHARM_KEY, slots: charmSlots(selectedCharm, 'armor') }],
+      selectedAdecos,
+    );
+    const weaponSlots = weaponSide.get(weapon.id)!;
+    const charmSlotEntries: SlotEntry[] = [
+      ...weaponSide.get(CHARM_KEY)!.map((e) => ({ ...e, kind: 'weapon' as const })),
+      ...armorSlots.get(CHARM_KEY)!.map((e) => ({ ...e, kind: 'armor' as const })),
+    ];
 
     return {
       weapon: this.equip(weapon, weaponSlots),
       armor: selectedArmor.map((a) => this.equip(a, armorSlots.get(a.id)!)),
       charm: selectedCharm
-        ? { id: selectedCharm.id, name: selectedCharm.name, skills: this.named(selectedCharm.skills) }
+        ? {
+            id: selectedCharm.id,
+            name: selectedCharm.name,
+            skills: this.named(selectedCharm.skills),
+            slots: charmSlotEntries,
+          }
         : null,
-      skills: this.summarize(req, weapon, selectedArmor, selectedCharm, weaponSlots, armorSlots),
+      skills: this.summarize(req, weapon, selectedArmor, selectedCharm, weaponSlots, armorSlots, charmSlotEntries),
       status,
       solveMs,
     };
@@ -441,6 +472,7 @@ export class BuildOptimizer {
     charm: Charm | null,
     weaponSlots: SlotEntry[],
     armorSlots: Map<number, SlotEntry[]>,
+    charmSlots: SlotEntry[],
   ): SkillSummary[] {
     const decoById = new Map(this.data.decorations.map((d) => [d.id, d]));
     const sources = new Map<number, SkillSummary['sources']>();
@@ -463,6 +495,15 @@ export class BuildOptimizer {
         source: `Gema na Arma: ${s.decoration.name}`,
         type: 'decoration',
         kind: 'weapon',
+        slot: s.decoration.slot,
+      });
+    }
+    for (const s of charmSlots) {
+      if (!s.decoration) continue;
+      add(decoById.get(s.decoration.id)!.skills, {
+        source: `Gema no Amuleto: ${s.decoration.name}`,
+        type: 'decoration',
+        kind: s.kind!,
         slot: s.decoration.slot,
       });
     }
@@ -537,7 +578,10 @@ export function assignDecosToSlots(slots: number[], decos: Decoration[]): SlotEn
 }
 
 /** Mesma regra, mas sobre o conjunto agregado de encaixes das peças escolhidas. */
-export function assignDecosAcrossPieces(pieces: Armor[], decos: Decoration[]): Map<number, SlotEntry[]> {
+export function assignDecosAcrossPieces(
+  pieces: { id: number; slots: number[] }[],
+  decos: Decoration[],
+): Map<number, SlotEntry[]> {
   const byPiece = new Map<number, SlotEntry[]>();
   const all: SlotEntry[] = [];
   for (const p of pieces) {

@@ -165,7 +165,7 @@ export function setBonuses(result: OptimizeResult, skillsById: Map<number, Skill
 }
 
 export function slotSummary(result: OptimizeResult, decoById: Map<number, Decoration>, skillsById: Map<number, Skill>) {
-  const slots = [result.weapon, ...result.armor].flatMap((e) => e.slots);
+  const slots = [result.weapon, ...result.armor, ...(result.charm ? [result.charm] : [])].flatMap((e) => e.slots);
   const freeBySize = [0, 0, 0];
   const decos = new Map<number, DecoUse>();
   let nonDamage = 0;
@@ -343,6 +343,8 @@ export function analyzeLoadout(input: LoadoutInput): Loadout {
 
 /** Chave estável das notas de uma build (arma, armadura, amuleto e gemas). */
 export function loadoutKey(result: OptimizeResult): string {
-  const gems = [result.weapon, ...result.armor].flatMap((e) => e.slots.map((s) => s.decoration?.id ?? 0));
+  const gems = [result.weapon, ...result.armor, ...(result.charm ? [result.charm] : [])].flatMap((e) =>
+    e.slots.map((s) => s.decoration?.id ?? 0),
+  );
   return [result.weapon.id, ...result.armor.map((a) => a.id), result.charm?.id ?? 0, ...gems].join('.');
 }

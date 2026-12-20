@@ -118,7 +118,7 @@
     <ul class="slot-list">
       {#each slots as s, i (i)}
         <li class={[!s.decoration && 'empty']}>
-          <img src={slotIconUrl(owner, s.slotSize)} alt="Encaixe {s.slotSize}" />
+          <img src={slotIconUrl(s.kind ?? owner, s.slotSize)} alt="Encaixe {s.slotSize}" />
           <span>{s.decoration?.name ?? 'vazio'}</span>
         </li>
       {/each}
@@ -344,7 +344,13 @@
               {/if}
             {/each}
             {#if result.charm}
-              {@render armorCard('Amuleto', equipmentIconUrl('charm'), result.charm.name, result.charm.skills, [])}
+              {@render armorCard(
+                'Amuleto',
+                equipmentIconUrl('charm'),
+                result.charm.name,
+                result.charm.skills,
+                result.charm.slots,
+              )}
             {:else}
               <article class="piece empty-piece">
                 <header><img src={equipmentIconUrl('charm')} alt="" /><span class="piece-kind">Amuleto</span></header>

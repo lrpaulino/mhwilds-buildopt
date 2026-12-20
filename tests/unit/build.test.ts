@@ -45,6 +45,75 @@ describe('hash da build', () => {
   });
 });
 
+describe('amuleto aleatório no hash', () => {
+  const snap = {
+    weaponId: null,
+    charmId: -1,
+    targets: [],
+    lockedArmor: [],
+    excludedArmor: [],
+    excludedCharms: [-1],
+    randomCharm: {
+      id: -1,
+      name: 'Amuleto aleatório',
+      skills: [
+        [72, 2],
+        [158, 1],
+      ] as [number, number][],
+      slots: [
+        { kind: 'weapon' as const, size: 3 },
+        { kind: 'armor' as const, size: 1 },
+      ],
+    },
+  };
+
+  it('ida e volta preserva habilidades, encaixes e o id -1', () => {
+    const hash = serializeBuild(snap);
+    expect(hash).toBe('c=-1&xc=-1&rc=72:2,158:1&rs=w3,a1');
+    expect(parseBuild(`#${hash}`)).toEqual(snap);
+  });
+
+  it('load valida o amuleto e descarta o id -1 sem ele', () => {
+    const setBonus = data.skills.find((s) => s.kind === 'set')!;
+    const b = new BuildConfig();
+    b.load(
+      {
+        ...snap,
+        randomCharm: {
+          ...snap.randomCharm,
+          skills: [
+            [72, 99],
+            [72, 1],
+            [setBonus.id, 1],
+            [158, 1],
+            [57, 1],
+            [3, 1],
+          ],
+          slots: [...snap.randomCharm.slots, { kind: 'armor', size: 4 }, { kind: 'armor', size: 2 }],
+        },
+      },
+      data,
+    );
+    const max72 = data.skills.find((s) => s.id === 72)!.maxLevel;
+    expect(b.randomCharm?.skills).toEqual([
+      [72, max72],
+      [158, 1],
+      [57, 1],
+    ]);
+    expect(b.randomCharm?.slots).toHaveLength(3);
+    expect(b.charmId).toBe(-1);
+
+    b.load({ ...snap, randomCharm: null }, data);
+    expect(b.charmId).toBeNull();
+    expect(b.excludedCharms.size).toBe(0);
+
+    b.load(snap, data);
+    b.setRandomCharm(null);
+    expect(b.charmId).toBeNull();
+    expect(b.excludedCharms.has(-1)).toBe(false);
+  });
+});
+
 describe('BuildConfig', () => {
   it('load descarta ids inexistentes e trava uma peça por tipo', () => {
     const [head1, head2] = data.armor.filter((a) => a.kind === 'head');

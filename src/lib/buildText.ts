@@ -14,7 +14,7 @@ export function buildText(r: OptimizeResult): string {
   const lines = ['MH Wilds – Build', ''];
   lines.push(`Arma (${weaponKindLabel(r.weapon.kind)}): ${r.weapon.name}${gems(r.weapon.slots)}`);
   for (const a of r.armor) lines.push(`${ARMOR_KIND_LABEL[a.kind] ?? a.kind}: ${a.name}${gems(a.slots)}`);
-  lines.push(`Amuleto: ${r.charm?.name ?? 'nenhum'}`);
+  lines.push(`Amuleto: ${r.charm?.name ?? 'nenhum'}${r.charm ? gems(r.charm.slots) : ''}`);
   lines.push('', 'Habilidades:');
   for (const s of r.skills) {
     if (s.level <= 0) continue;

@@ -1,96 +1,103 @@
-<!-- Escolha do nível de um encaixe (1 a 3) num Select do Bits UI; as opções mostram só o ícone. -->
+<!--
+  Encaixe editável: o desenho é sempre o mesmo e mostra o nível (cada clique sobe um, e do 3 volta
+  ao 1); o tipo (arma ou armadura) vem só do selo no canto. Com `ontogglekind`, o selo troca o tipo.
+-->
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import { Select } from 'bits-ui';
-  import { slotIconUrl } from '../lib/assets.ts';
+  import { slotBadgeUrl, slotIconUrl } from '../lib/assets.ts';
 
   interface Props {
     value: number;
     /** Nome acessível do campo. */
     label: string;
-    owner?: 'weapon' | 'armor';
+    kind: 'weapon' | 'armor';
+    /** Clique no selo: troca o tipo. Sem ele, o selo é só imagem. */
+    ontogglekind?: () => void;
   }
 
-  let { value = $bindable(), label, owner = 'weapon' }: Props = $props();
+  let { value = $bindable(), label, kind, ontogglekind }: Props = $props();
 
-  const LEVELS = [1, 2, 3];
-  const items = LEVELS.map((l) => ({ value: String(l), label: `Nível ${l}` }));
+  const KIND_LABEL = { weapon: 'arma', armor: 'armadura' } as const;
 </script>
 
-<Select.Root type="single" {items} bind:value={() => String(value), (v) => v && (value = Number(v))}>
-  <Select.Trigger class="sl-trigger" aria-label="{label}: nível {value}">
-    <img src={slotIconUrl(owner, value)} alt="" />
-    <ChevronDown size={12} />
-  </Select.Trigger>
-  <Select.Portal>
-    <Select.Content class="sl-content" sideOffset={4} collisionPadding={8}>
-      <Select.Viewport class="sl-viewport">
-        {#each LEVELS as l (l)}
-          <Select.Item value={String(l)} label="Nível {l}" class="sl-item">
-            <img src={slotIconUrl(owner, l)} alt="Nível {l}" />
-          </Select.Item>
-        {/each}
-      </Select.Viewport>
-    </Select.Content>
-  </Select.Portal>
-</Select.Root>
+<span class="slot">
+  <button
+    type="button"
+    class="level"
+    aria-label="{label}: nível {value}. Clique para trocar o nível"
+    onclick={() => (value = (value % 3) + 1)}
+  >
+    <!-- O ícone de encaixe de armadura é o neutro: o de arma já traz uma espada desenhada -->
+    <img src={slotIconUrl('armor', value)} alt="" />
+  </button>
+  {#if ontogglekind}
+    <button
+      type="button"
+      class="badge"
+      aria-label="{label}: tipo {KIND_LABEL[kind]}. Clique para trocar para {KIND_LABEL[
+        kind === 'weapon' ? 'armor' : 'weapon'
+      ]}"
+      onclick={ontogglekind}
+    >
+      <img src={slotBadgeUrl(kind)} alt="" />
+    </button>
+  {:else}
+    <img class="badge" src={slotBadgeUrl(kind)} alt="Encaixe de {KIND_LABEL[kind]}" />
+  {/if}
+</span>
 
 <style>
-  :global(.sl-trigger) {
+  .slot {
+    position: relative;
     display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    padding: 2px 2px 2px 4px;
+  }
+
+  .level {
+    display: inline-grid;
+    place-items: center;
+    padding: 2px;
     border: 1px solid transparent;
     border-radius: var(--radius-sm);
-    color: var(--text-2);
-  }
-
-  :global(.sl-trigger:hover),
-  :global(.sl-trigger[data-state='open']) {
-    border-color: var(--gold-dim);
-    color: var(--gold);
-  }
-
-  :global(.sl-trigger img) {
-    width: 24px;
-    height: 24px;
-  }
-
-  :global(.sl-content) {
-    z-index: var(--z-popover);
-    padding: 3px;
-    background: var(--overlay);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-md);
-    box-shadow: var(--shadow);
-  }
-
-  :global(.sl-viewport) {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  :global(.sl-item) {
-    display: grid;
-    place-items: center;
-    width: 34px;
-    height: 34px;
-    border-radius: var(--radius-sm);
+    background: none;
     cursor: var(--cursor-pointer);
   }
 
-  :global(.sl-item img) {
+  .level:hover,
+  button.badge:hover {
+    border-color: var(--gold-dim);
+  }
+
+  .level img {
     width: 24px;
     height: 24px;
   }
 
-  :global(.sl-item[data-highlighted]) {
-    background: var(--gold-soft);
+  /* Selo no canto superior direito do encaixe, como no jogo */
+  .badge {
+    position: absolute;
+    top: -5px;
+    right: -6px;
+    height: 18px;
   }
 
-  :global(.sl-item[data-selected]) {
-    outline: 1px solid var(--gold);
+  button.badge {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: var(--cursor-pointer);
+  }
+
+  img.badge {
+    top: -3px;
+    right: -3px;
+    height: 14px;
+    pointer-events: none;
+  }
+
+  button.badge img {
+    height: 14px;
   }
 </style>

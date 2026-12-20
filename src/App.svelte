@@ -7,6 +7,7 @@
   import DamageResults from './components/DamageResults.svelte';
   import MonsterPanel from './components/MonsterPanel.svelte';
   import PriorityList from './components/PriorityList.svelte';
+  import RandomCharmEditor from './components/RandomCharmEditor.svelte';
   import IdCard from '@lucide/svelte/icons/id-card';
   import LoadoutSheet from './components/LoadoutSheet.svelte';
   import Results from './components/Results.svelte';
@@ -67,7 +68,9 @@
 
   const skillsById = $derived(new Map((data?.skills ?? []).map((s) => [s.id, s])));
   const armorById = $derived(new Map((data?.armor ?? []).map((a) => [a.id, a])));
-  const charmById = $derived(new Map((data?.charms ?? []).map((c) => [c.id, c])));
+  /** Amuletos do jogo e, no fim, o aleatório do jogador (fixável pela mesma lista). */
+  const charms = $derived([...(data?.charms ?? []), ...(build.randomCharm ? [build.randomCharm] : [])]);
+  const charmById = $derived(new Map(charms.map((c) => [c.id, c])));
   const lockedIds = $derived(new Set(build.lockedArmor.values()));
   const targetIds = $derived(new Set(build.targets.map((t) => t.id)));
   const decoById = $derived(new Map((data?.decorations ?? []).map((d) => [d.id, d])));
@@ -85,6 +88,7 @@
     lockedArmor: lockedIds,
     excludedArmor: build.excludedArmor,
     excludedCharms: build.excludedCharms,
+    customCharm: build.randomCharm,
   });
   const reachLimits = $derived(reach?.limits(reachRules));
   const unreachable = $derived(reach ? reach.unreachable(reachRules, reachLimits) : undefined);
@@ -332,7 +336,10 @@
   }
 
   const charmSkillsText = (c: Charm) =>
-    c.skills.map(([id, lv]) => `${skillsById.get(id)?.name ?? id} ${lv}`).join(', ');
+    [
+      ...c.skills.map(([id, lv]) => `${skillsById.get(id)?.name ?? id} ${lv}`),
+      ...(c.slots ?? []).map((s) => `encaixe de ${s.kind === 'weapon' ? 'arma' : 'armadura'} ${s.size}`),
+    ].join(', ');
 </script>
 
 {#snippet pieceChip(label: string, name: string, onremove: () => void, kind: 'lock' | 'exclude')}
@@ -451,7 +458,7 @@
               {charm ? charm.name : 'Otimizador escolhe'}
             {/snippet}
             <SearchSelect
-              items={data.charms}
+              items={charms}
               bind:value={build.charmId}
               label={(c) => c.name}
               searchText={(c) => `${c.name} ${charmSkillsText(c)}`}
@@ -478,6 +485,11 @@
                 </button>
               </div>
             {/if}
+            <RandomCharmEditor
+              bind:value={() => build.randomCharm, (c) => build.setRandomCharm(c)}
+              skills={data.skills}
+              {skillsById}
+            />
           </Panel>
 
           <Panel

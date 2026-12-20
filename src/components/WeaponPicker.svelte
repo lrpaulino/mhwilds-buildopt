@@ -235,7 +235,7 @@
         <div class="slot-boxes">
           {#each slotFilter as slot, i (slot.key)}
             <div class="slot-box filled">
-              <SlotLevelSelect bind:value={slot.level} label="Encaixe {i + 1}" />
+              <SlotLevelSelect bind:value={slot.level} kind="weapon" label="Encaixe {i + 1}" />
               <button
                 type="button"
                 class="remove"

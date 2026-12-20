@@ -3,7 +3,7 @@ import loadHighs, { type Highs } from 'highs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { levelFromPieces, pieceThresholds } from '../../src/lib/bonus.ts';
 import { assignDecosAcrossPieces, assignDecosToSlots, BuildOptimizer } from '../../src/lib/optimizer.ts';
-import type { Decoration, GameData, OptimizeRequest, OptimizeResult } from '../../src/lib/types.ts';
+import type { Charm, Decoration, GameData, OptimizeRequest, OptimizeResult } from '../../src/lib/types.ts';
 
 const data: GameData = JSON.parse(readFileSync(new URL('../../public/data/gamedata.json', import.meta.url), 'utf8'));
 const parity: { cases: (OptimizeRequest & { expected: number[] | null })[] } = JSON.parse(
@@ -134,6 +134,61 @@ describe('restrições', () => {
     expect(() => optimizer.optimize(highs, { ...base, targets: [] })).toThrow(/pelo menos uma/);
     expect(() => optimizer.optimize(highs, { ...base, weaponId: -1 })).toThrow(/não foi encontrada/);
     expect(() => optimizer.optimize(highs, { ...base, charmId: -1 })).toThrow(/Amuleto/);
+  });
+});
+
+describe('amuleto aleatório', () => {
+  const base: OptimizeRequest = { weaponId: rarity8Weapon.id, charmId: null, targets: damageTargets };
+  const custom: Charm = {
+    id: -1,
+    name: 'Amuleto aleatório',
+    skills: [[158, 1]],
+    slots: [
+      { kind: 'weapon', size: 3 },
+      { kind: 'armor', size: 3 },
+      { kind: 'armor', size: 2 },
+    ],
+  };
+  const allGameCharms = data.charms.map((c) => c.id);
+
+  it('fixado, usa as habilidades e encaixes dele, com gemas do tipo certo', () => {
+    const plain = optimizer.optimize(highs, base);
+    const r = optimizer.optimize(highs, { ...base, customCharm: custom, charmId: -1 });
+    expect(r.charm?.id).toBe(-1);
+    expect(r.charm!.slots.map((s) => [s.kind, s.slotSize])).toEqual([
+      ['weapon', 3],
+      ['armor', 3],
+      ['armor', 2],
+    ]);
+    for (const s of r.charm!.slots) {
+      if (!s.decoration) continue;
+      expect(decoById.get(s.decoration.id)!.kind).toBe(s.kind);
+      expect(s.decoration.slot).toBeLessThanOrEqual(s.slotSize);
+    }
+    expect(r.skills.some((s) => s.sources.some((src) => src.source.startsWith('Gema no Amuleto')))).toBe(true);
+    expect(r.skills.find((s) => s.id === 158)?.level).toBe(1);
+    // Três encaixes a mais nunca pioram as prioridades
+    const levels = targetLevels(r, base);
+    const before = targetLevels(plain, base);
+    const firstDiff = levels.findIndex((lv, i) => lv !== before[i]);
+    if (firstDiff >= 0) expect(levels[firstDiff]).toBeGreaterThan(before[firstDiff]);
+    expectValidBuild(r);
+  });
+
+  it('entra como candidato, e excluído sai da disputa', () => {
+    // Sem os amuletos do jogo, só o aleatório dá Oniguiri
+    const req = { ...base, targets: [{ id: 158, minLevel: 1 }], excludedCharms: allGameCharms, customCharm: custom };
+    expect(optimizer.optimize(highs, req).charm?.id).toBe(-1);
+    expect(() => optimizer.optimize(highs, { ...req, excludedCharms: [...allGameCharms, -1] })).toThrow(
+      /Não foi possível/,
+    );
+  });
+
+  it('a partida a quente reconstrói as gemas do amuleto', () => {
+    const req = { ...base, customCharm: custom, charmId: -1 };
+    const r = optimizer.optimize(highs, req);
+    const enc = optimizer.encode(r, req);
+    expect(optimizer.decode(req, (n) => enc.get(n) ?? 0, 'x', 0).charm).toEqual(r.charm);
   });
 });
 

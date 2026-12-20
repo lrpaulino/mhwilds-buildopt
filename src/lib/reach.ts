@@ -15,6 +15,8 @@ export interface ReachRules {
   lockedArmor: Iterable<number>;
   excludedArmor: ReadonlySet<number>;
   excludedCharms: ReadonlySet<number>;
+  /** Amuleto aleatório do jogador, candidato junto com os do jogo. */
+  customCharm?: Charm | null;
 }
 
 /** Maior nível que cada fonte permitida pode dar a uma habilidade, isoladamente. */
@@ -116,13 +118,21 @@ export class SkillReach {
       }
     }
 
-    if (charm) {
-      for (const [sid, lv] of charm.skills) get(sid).charm += lv;
-    } else {
-      for (const c of this.charms) {
-        if (rules.excludedCharms.has(c.id)) continue;
-        for (const [sid, lv] of c.skills) get(sid).charm = Math.max(get(sid).charm, lv);
+    // Amuleto: as habilidades dele mais as melhores gemas nos encaixes dele (o fixo, ou o melhor candidato)
+    const candidates = charm
+      ? [charm]
+      : [...this.charms, ...(rules.customCharm ? [rules.customCharm] : [])].filter(
+          (c) => !rules.excludedCharms.has(c.id),
+        );
+    for (const c of candidates) {
+      const lv = new Map<number, number>();
+      for (const [sid, n] of c.skills) lv.set(sid, (lv.get(sid) ?? 0) + n);
+      for (const slot of c.slots ?? []) {
+        for (const [sid, row] of slot.kind === 'weapon' ? this.bestWeaponDeco : this.bestArmorDeco) {
+          if (row[slot.size] > 0) lv.set(sid, (lv.get(sid) ?? 0) + row[slot.size]);
+        }
       }
+      for (const [sid, n] of lv) get(sid).charm = Math.max(get(sid).charm, n);
     }
 
     // Por tipo de peça: a melhor peça permitida, com as melhores gemas nos encaixes dela
@@ -197,7 +207,8 @@ export class SkillReach {
             : `Pede nível ${required}, mas dá para chegar no máximo a ${max} (${this.parts(t.id, l!)}). ` +
               'Assim a otimização não tem solução.',
         });
-      } else if (rules.weapon && this.weaponOnly(t.id)) {
+      } else if (rules.weapon && this.weaponOnly(t.id) && !l?.charm) {
+        // Com o amuleto dando a habilidade (ou encaixes de arma), a conta só com a arma não vale
         const need = required - (l?.weapon ?? 0);
         if (need > 0) slotted.push({ id: t.id, need, required });
       }

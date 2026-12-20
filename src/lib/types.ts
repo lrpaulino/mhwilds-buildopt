@@ -82,10 +82,18 @@ export interface Armor {
   skills: SkillPair[];
 }
 
+/** Encaixe de amuleto: aceita gemas de arma ou de armadura até o tamanho dado. */
+export interface CharmSlot {
+  kind: 'weapon' | 'armor';
+  size: number;
+}
+
 export interface Charm {
   id: number;
   name: string;
   skills: SkillPair[];
+  /** Só no amuleto aleatório cadastrado pelo jogador. */
+  slots?: CharmSlot[];
 }
 
 export interface Decoration {
@@ -164,6 +172,8 @@ export interface OptimizeRequest {
   lockedArmor?: number[];
   /** Amuletos que não podem ser escolhidos (ignorado com amuleto fixo). */
   excludedCharms?: number[];
+  /** Amuleto aleatório do jogador: entra como mais um amuleto, que charmId pode fixar. */
+  customCharm?: Charm | null;
   /**
    * Modo dano: valor de cada nível de uma habilidade no objetivo (índice 0 = nível 1). Com pesos,
    * as habilidades alvo deixam de pontuar por prioridade e passam a valer só como níveis mínimos.
@@ -174,6 +184,8 @@ export interface OptimizeRequest {
 
 export interface SlotEntry {
   slotSize: number;
+  /** Tipo de gema aceito (só nos encaixes do amuleto, que podem ser de arma ou de armadura). */
+  kind?: 'weapon' | 'armor';
   decoration: { id: number; name: string; slot: number } | null;
 }
 
@@ -224,7 +236,7 @@ export interface SkillSource {
 export interface OptimizeResult {
   weapon: EquipResult;
   armor: EquipResult[];
-  charm: { id: number; name: string; skills: NamedLevel[] } | null;
+  charm: { id: number; name: string; skills: NamedLevel[]; slots: SlotEntry[] } | null;
   skills: SkillSummary[];
   status: string;
   solveMs: number;
