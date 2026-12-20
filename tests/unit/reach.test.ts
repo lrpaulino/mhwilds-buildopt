@@ -134,6 +134,20 @@ describe('SkillReach', () => {
     expect(w2.get(4)?.message).toContain('junto com Ataque de Fogo');
   });
 
+  it('amuleto aleatório conta as habilidades e as gemas dos encaixes dele', () => {
+    const custom = {
+      id: -1,
+      name: 'Aleatório',
+      skills: [[2, 1]] as [number, number][],
+      slots: [{ kind: 'weapon' as const, size: 2 }],
+    };
+    const r = rules({ weapon: weapon(10), customCharm: custom });
+    expect(reach.limits(r).get(1)).toMatchObject({ charm: 1, max: 1 });
+    expect(reach.unreachable(r).has(1)).toBe(false);
+    expect(reach.unreachable(r).has(2)).toBe(false);
+    expect(reach.unreachable(rules({ ...r, excludedCharms: new Set([-1]) })).has(1)).toBe(true);
+  });
+
   it('peças travadas e amuleto fixo podem cortar as fontes de armadura', () => {
     const blocked = rules({ lockedArmor: [21], charm: { id: 31, name: 'Outro', skills: [] } });
     expect(reach.unreachable(blocked).get(3)?.message).toBe(

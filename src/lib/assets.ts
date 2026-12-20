@@ -28,5 +28,8 @@ export const specialIconUrl = (type: string) => `${ICONS}/${ELEMENTS.has(type) ?
 export const slotIconUrl = (owner: 'weapon' | 'armor', level: number) =>
   `${ICONS}/slots/${owner}-${Math.min(3, Math.max(1, level))}.png`;
 
+/** Selo do tipo de encaixe (espada ou capacete), recortado dos ícones de gema do monsterhunterwiki.org. */
+export const slotBadgeUrl = (kind: 'weapon' | 'armor') => `${ICONS}/slots/badge-${kind}.png`;
+
 export type StatIcon = 'attack' | 'affinity' | 'defense' | 'element' | 'decoration' | 'skills';
 export const statIconUrl = (stat: StatIcon) => `${ICONS}/stats/${stat}.png`;

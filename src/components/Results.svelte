@@ -65,7 +65,11 @@
   const showTargets = $derived(!damageSkills || targets.length > 0);
   const acquired = $derived(targets.filter((s) => s.level > 0).length);
   const maxed = $derived(targets.filter((s) => s.level >= s.maxLevel).length);
-  const allSlots = $derived([...result.weapon.slots, ...result.armor.flatMap((a) => a.slots)]);
+  const allSlots = $derived([
+    ...result.weapon.slots,
+    ...result.armor.flatMap((a) => a.slots),
+    ...(result.charm?.slots ?? []),
+  ]);
   const gemCount = $derived(allSlots.filter((s) => s.decoration).length);
   const freeSlots = $derived(allSlots.length - gemCount);
 
@@ -113,7 +117,10 @@
         {/snippet}
         {#snippet trigger(props)}
           <button type="button" class={['gem', !s.decoration && 'empty']} {...props}>
-            <img src={slotIconUrl(owner, s.slotSize)} alt={s.decoration?.name ?? `Encaixe ${s.slotSize} vazio`} />
+            <img
+              src={slotIconUrl(s.kind ?? owner, s.slotSize)}
+              alt={s.decoration?.name ?? `Encaixe ${s.slotSize} vazio`}
+            />
           </button>
         {/snippet}
       </Tip>
@@ -138,7 +145,7 @@
     <span class="tip-section">Gemas sugeridas</span>
     {#each piece.slots as sl, i (i)}
       <span class={['tip-line', 'with-icon', !sl.decoration && 'muted']}>
-        <img src={slotIconUrl(owner, sl.slotSize)} alt="" />
+        <img src={slotIconUrl(sl.kind ?? owner, sl.slotSize)} alt="" />
         {#if sl.decoration}
           {sl.decoration.name} <small>{decoSkills(sl.decoration.id)}</small>
         {:else}
@@ -307,8 +314,8 @@
         {@const charm = result.charm}
         <li class={['piece', charmFixed && 'locked']}>
           <span class="ico"><img src={equipmentIconUrl('charm')} alt="" /></span>
-          <span class="name">{@render pieceName('Amuleto', { ...charm, slots: [] }, 'armor')}</span>
-          <span class="gems-cell"></span>
+          <span class="name">{@render pieceName('Amuleto', charm, 'armor')}</span>
+          <span class="gems-cell">{@render gems(charm.slots, 'armor')}</span>
           <span class="acts">
             <Tip text={charmFixed ? 'Liberar o amuleto' : 'Fixar este amuleto'} onclick={() => ontogglecharm(charm.id)}>
               {#snippet trigger(props)}

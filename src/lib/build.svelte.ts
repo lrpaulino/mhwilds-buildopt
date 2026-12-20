@@ -1,10 +1,17 @@
 // Estado único da configuração da build, com (de)serialização para o hash da URL.
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { sanitizeBuild, serializeBuild, type BuildMode, type BuildSnapshot } from './buildHash.ts';
+import { CUSTOM_CHARM_ID, sanitizeBuild, serializeBuild, type BuildMode, type BuildSnapshot } from './buildHash.ts';
 import { defaultDamageSettings, type DamageSettings } from './damageMode.ts';
-import type { GameData, OptimizeRequest, TargetSkill } from './types.ts';
+import type { Charm, GameData, OptimizeRequest, TargetSkill } from './types.ts';
 
-export { parseBuild, serializeBuild, type BuildMode, type BuildSnapshot } from './buildHash.ts';
+export {
+  CUSTOM_CHARM_ID,
+  CUSTOM_CHARM_MAX,
+  parseBuild,
+  serializeBuild,
+  type BuildMode,
+  type BuildSnapshot,
+} from './buildHash.ts';
 
 /** Pedido do modo dano: a arma entra depois, uma por candidata. */
 export interface DamageRequest {
@@ -21,6 +28,8 @@ export class BuildConfig {
   readonly lockedArmor = new SvelteMap<string, number>();
   readonly excludedArmor = new SvelteSet<number>();
   readonly excludedCharms = new SvelteSet<number>();
+  /** Amuleto aleatório do jogador (id CUSTOM_CHARM_ID), candidato junto com os do jogo. */
+  randomCharm = $state<Charm | null>(null);
   mode = $state<BuildMode>('skills');
   /** Tipo de arma marcado no passo da arma (no modo dano, o tipo testado). */
   weaponKind = $state('great-sword');
@@ -38,6 +47,7 @@ export class BuildConfig {
       lockedArmor: [...this.lockedArmor.values()],
       excludedArmor: [...this.excludedArmor],
       excludedCharms: [...this.excludedCharms],
+      randomCharm: $state.snapshot(this.randomCharm),
       mode: this.mode,
       weaponKind: this.weaponKind,
       damage: $state.snapshot(this.damage),
@@ -57,6 +67,7 @@ export class BuildConfig {
         lockedArmor: s.lockedArmor,
         excludedArmor: s.excludedArmor,
         excludedCharms: s.excludedCharms,
+        customCharm: s.randomCharm,
       },
       settings: s.damage!,
     };
@@ -74,6 +85,7 @@ export class BuildConfig {
       lockedArmor: s.lockedArmor,
       excludedArmor: s.excludedArmor,
       excludedCharms: s.excludedCharms,
+      customCharm: s.randomCharm,
     };
   }
 
@@ -93,6 +105,7 @@ export class BuildConfig {
     for (const id of clean.excludedArmor) this.excludedArmor.add(id);
     this.excludedCharms.clear();
     for (const id of clean.excludedCharms) this.excludedCharms.add(id);
+    this.randomCharm = clean.randomCharm ?? null;
     this.mode = clean.mode ?? 'skills';
     const kind = clean.weaponKind ?? data.weapons.find((w) => w.id === clean.weaponId)?.kind;
     if (kind) this.weaponKind = kind;
@@ -126,6 +139,14 @@ export class BuildConfig {
   fixCharm(charmId: number) {
     this.charmId = charmId;
     this.excludedCharms.delete(charmId);
+  }
+
+  /** Troca o amuleto aleatório; sem ele, o id dele sai do amuleto fixo e dos excluídos. */
+  setRandomCharm(c: Charm | null) {
+    this.randomCharm = c;
+    if (c) return;
+    if (this.charmId === CUSTOM_CHARM_ID) this.charmId = null;
+    this.excludedCharms.delete(CUSTOM_CHARM_ID);
   }
 
   clearPieceRules() {

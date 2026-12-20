@@ -132,19 +132,22 @@ test.describe('desktop', { tag: '@desktop' }, () => {
     await expect(page.locator('.footer')).toContainText('versão de 15/04/2026 (atualizada)');
   });
 
-  test('filtro de encaixes: nível escolhido por dropdown de ícones', async ({ page }) => {
+  test('filtro de encaixes: cada clique no ícone sobe o nível, e do 3 volta ao 1', async ({ page }) => {
     await openBuild(page);
     const count = page.locator('.filter-head .count');
     const before = await count.textContent();
     for (const n of [1, 2, 3]) {
       await page.getByRole('button', { name: 'Adicionar encaixe' }).click();
-      await page.getByRole('combobox', { name: `Encaixe ${n}: nível 1` }).click();
-      await expect(page.getByRole('option', { name: 'Nível 1' })).toBeVisible();
-      await page.getByRole('option', { name: 'Nível 3' }).click();
-      await expect(page.getByRole('combobox', { name: `Encaixe ${n}: nível 3` })).toBeVisible();
+      const slot = page.getByRole('button', { name: new RegExp(`^Encaixe ${n}: nível`) });
+      await expect(slot).toHaveAccessibleName(/nível 1/);
+      await slot.click();
+      await slot.click();
+      await expect(slot).toHaveAccessibleName(/nível 3/);
     }
     await expect(page.getByRole('button', { name: 'Adicionar encaixe' })).toHaveCount(0);
     await expect(count).not.toHaveText(before ?? '');
+    await page.getByRole('button', { name: /^Encaixe 1: nível/ }).click();
+    await expect(page.getByRole('button', { name: /^Encaixe 1: nível/ })).toHaveAccessibleName(/nível 1/);
   });
 
   test('sem violações sérias de acessibilidade', async ({ page }) => {
